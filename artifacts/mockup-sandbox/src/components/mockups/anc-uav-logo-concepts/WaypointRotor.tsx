@@ -131,9 +131,15 @@ function RotorMark({ variant }: { variant: "hero" | "mini" | "small" | "mono" })
   const mapLine = isHero ? "#10110e" : isMono ? "#10110e" : "#a9832b";
   const detail = isHero ? "#f4f1e7" : isMono ? "#f4f1e7" : "#10110e";
   return (
-    <svg viewBox="0 0 200 200" role="img" aria-label="Enterprise quadcopter over an outline of Australia">
+    <svg viewBox="0 0 200 200" role="img" aria-label="Enterprise quadcopter over Australia with north, east, south and west compass arrows">
       <path d="M100 5 L190 52 L190 148 L100 195 L10 148 L10 52 Z" fill={bg} />
       <path d="M100 16 L178 57 L178 143 L100 184 L22 143 L22 57 Z" fill="none" stroke={ink} strokeWidth="2" opacity=".65" />
+      <g fill={ink}>
+        <path d="M100 22 L106 34 L100 31 L94 34 Z" />
+        <path d="M178 100 L166 106 L169 100 L166 94 Z" />
+        <path d="M100 178 L94 166 L100 169 L106 166 Z" />
+        <path d="M22 100 L34 94 L31 100 L34 106 Z" />
+      </g>
 
       <g fill={mapFill} stroke={mapLine} strokeWidth="1.35" strokeLinejoin="round" opacity=".98">
         <path d="M146.7,148.3 L148.7,148.5 L148.9,152.9 L147.8,154.2 L147.4,157.1 L146.3,156.1 L144,158.7 L141.3,158.4 L139.3,155.2 L138.9,152.8 L137,149.6 L137,147.9 L142.4,149.5 Z" />
@@ -180,8 +186,6 @@ function RotorMark({ variant }: { variant: "hero" | "mini" | "small" | "mono" })
       <rect x="93" y="126" width="14" height="12" rx="2" fill={ink} />
       <circle cx="100" cy="132" r="3.2" fill={detail} />
       <circle cx="100" cy="132" r="1.4" fill={ink} />
-      <path d="M94 56 L100 46 L106 56 Z" fill={ink} />
-      <path d="M100 47 V57" stroke={detail} strokeWidth="2" strokeLinecap="round" />
     </svg>
   );
 }

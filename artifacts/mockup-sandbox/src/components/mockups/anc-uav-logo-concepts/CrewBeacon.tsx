@@ -166,10 +166,16 @@ function BeaconMark({ variant }: { variant: "primary" | "small" | "mono" }) {
     <svg
       viewBox="0 0 160 160"
       role="img"
-      aria-label="Quadcopter linked by a directional radio signal to its crew"
+      aria-label="Enterprise quadcopter and crew over Australia, surrounded by cardinal compass arrows"
       xmlns="http://www.w3.org/2000/svg"
     >
       <g strokeLinejoin="round">
+        <g fill={amber}>
+          <path d="M80 6 L85 17 L80 14 L75 17 Z" />
+          <path d="M154 80 L143 85 L146 80 L143 75 Z" />
+          <path d="M80 154 L75 143 L80 146 L85 143 Z" />
+          <path d="M6 80 L17 75 L14 80 L17 85 Z" />
+        </g>
         {/* Public-domain Australia + Tasmania silhouette, locally embedded. */}
         <path d="M119.1 109.4 L120.8 109.6 L120.9 113.2 L120 114.3 L119.7 116.7 L118.8 115.9 L116.9 118 L116.3 117.8 L114.6 117.7 L112.9 115.1 L112.5 113.1 L110.9 110.5 L111 109.1 L112.8 109.4 L115.5 110.4 L117 110 L119.1 109.4 Z"
           fill={mapFill} fillOpacity={isMono ? ".035" : ".07"} stroke={mapStroke} strokeOpacity={isMono ? ".47" : ".48"} strokeWidth="1.35" />

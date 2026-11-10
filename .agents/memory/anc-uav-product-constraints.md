@@ -9,7 +9,7 @@ The exact project/app name is **Aviate.Navigate.Communicate (ANC UAV)**. Use it 
 
 **How to apply:** Do not rename or rebrand it casually.
 
-The app logo should feel **field-ready and dependable**. Reinterpret the current compass idea rather than reusing the existing icon. Depict a recognisable DJI enterprise-style drone with an Australian continent outline in the background.
+The app logo should feel **field-ready and dependable**. Reinterpret the current compass idea rather than reusing the existing icon. Depict a recognisable DJI enterprise-style drone with an Australian continent outline in the background and compass-style arrows outside the outline at the cardinal points.
 
 **Why:** The user explicitly selected this logo character and treatment.
 

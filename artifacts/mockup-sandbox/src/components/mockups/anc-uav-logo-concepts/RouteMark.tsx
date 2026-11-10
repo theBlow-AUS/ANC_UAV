@@ -18,6 +18,12 @@ const AustraliaRouteAircraft = ({ monochrome = false }: MarkProps) => {
 
   return (
     <g>
+      <g fill={amber}>
+        <path d="M100 22 L106 34 L100 31 L94 34 Z" />
+        <path d="M178 100 L166 106 L169 100 L166 94 Z" />
+        <path d="M100 178 L94 166 L100 169 L106 166 Z" />
+        <path d="M22 100 L34 94 L31 100 L34 106 Z" />
+      </g>
       {/* Natural Earth mainland + Tasmania, projected to retain geographic aspect ratio. */}
       <path
         d="M146.5 149.3L148.5 149.5L148.7 153.8L147.3 158L146.1 157L143.9 159.5L141.2 159.2L136.8 150.6L136.9 148.9L142.2 150.5Z"
