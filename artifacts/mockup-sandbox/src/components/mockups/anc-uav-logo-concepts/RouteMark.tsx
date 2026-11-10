@@ -73,6 +73,7 @@ const AustraliaRouteAircraft = ({ monochrome = false }: MarkProps) => {
 
       {/* Quiet crew-radio cue, not an alert or beacon. */}
       <path d="M151 94Q157 100 151 106M156 90Q166 100 156 110" fill="none" stroke={amber} strokeWidth="1.7" strokeLinecap="round" />
+      <text x="100" y="145" textAnchor="middle" fill={amber} fontSize="7" fontWeight="800" letterSpacing="1.4">A.N.C</text>
     </g>
   );
 };
@@ -179,7 +180,7 @@ const RouteMark = () => {
       <div className="rm-rule" />
 
       <section className="rm-core" aria-label="Route Mark logo concept">
-        <svg className="rm-icon" viewBox="0 0 200 200" role="img" aria-label="An enterprise quadcopter over an outline of Australia, following a plotted route">
+        <svg className="rm-icon" viewBox="0 0 200 200" role="img" aria-label="An enterprise quadcopter over Australia with cardinal compass arrows, an A.N.C label and a plotted route">
           <rect x="5" y="5" width="190" height="190" rx="39" fill="#FFB400" />
           <rect x="11" y="11" width="178" height="178" rx="34" fill="#11120F" />
           <AustraliaRouteAircraft />

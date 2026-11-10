@@ -166,7 +166,7 @@ function BeaconMark({ variant }: { variant: "primary" | "small" | "mono" }) {
     <svg
       viewBox="0 0 160 160"
       role="img"
-      aria-label="Enterprise quadcopter and crew over Australia, surrounded by cardinal compass arrows"
+      aria-label="Enterprise quadcopter and crew over Australia, surrounded by cardinal compass arrows, with an A.N.C label below the Great Australian Bight"
       xmlns="http://www.w3.org/2000/svg"
     >
       <g strokeLinejoin="round">
@@ -188,6 +188,7 @@ function BeaconMark({ variant }: { variant: "primary" | "small" | "mono" }) {
         <path d="M80 91 L80 113 M76 109 L80 113 L84 109" fill="none" stroke={cream} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         <circle cx="80" cy="127" r="3.2" fill={amber} />
         <path d="M72.5 139 Q73 132 80 132 Q87 132 87.5 139 M76 139 H84" fill="none" stroke={amber} strokeWidth="2.8" strokeLinecap="round" />
+        <text x="80" y="121" textAnchor="middle" fill={amber} fontSize="5.8" fontWeight="800" letterSpacing=".8">A.N.C</text>
 
         {/* Rugged enterprise quadcopter in a clear, slightly elevated front view. */}
         <g fill="none" stroke={cream} strokeLinecap="round" strokeLinejoin="round">
