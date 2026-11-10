@@ -4,7 +4,7 @@ import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { router } from 'expo-router';
 import { Children, type ComponentProps, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Tone = 'warning' | 'muted' | 'good' | 'danger';
@@ -36,7 +36,17 @@ export function Screen({ title, subtitle, eyebrow, back = false, children }: {
       <View style={{ width: '100%', maxWidth: 1100 }}>
         <View style={s.headingRow}>
           <View style={{ flex: 1, gap: 4 }}>
-            {eyebrow ? <Text style={[s.eyebrow, { color: c.mutedForeground, fontSize: ui.fs(14) }]}>{eyebrow}</Text> : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Image
+                source={require('../assets/images/icon.png')}
+                accessibilityLabel="Aviate.Navigate.Communicate logo"
+                style={{ width: 28, height: 28 }}
+                resizeMode="contain"
+              />
+              <Text style={[s.eyebrow, { color: c.mutedForeground, fontSize: ui.fs(14) }]}>
+                {eyebrow ?? 'ANC UAV'}
+              </Text>
+            </View>
             <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 56 : 46), lineHeight: Math.ceil(ui.fs(ui.tablet ? 56 : 46) * 1.2) }]}>{title}</Text>
             {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(16), fontWeight: '700' }}>{subtitle}</Text> : null}
           </View>
