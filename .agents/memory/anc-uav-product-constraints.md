@@ -9,6 +9,12 @@ The exact project/app name is **Aviate.Navigate.Communicate (ANC UAV)**. Use it 
 
 **How to apply:** Do not rename or rebrand it casually.
 
+The app logo should feel **field-ready and dependable**. Reinterpret the current compass idea rather than reusing the existing icon.
+
+**Why:** The user explicitly selected this logo character and treatment.
+
+**How to apply:** Preserve these choices when developing logo concepts or refining the selected mark.
+
 The user wants iOS first, on phones and tablets in portrait and landscape; Android comes later. The product must work offline with zero product-runtime cost or callbacks to Replit services.
 
 **Why:** These are explicit user requirements.
