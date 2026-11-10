@@ -1,5 +1,76 @@
 import React from "react";
 
+type MarkProps = { monochrome?: boolean };
+
+const AustraliaRouteAircraft = ({ monochrome = false }: MarkProps) => {
+  const ink = "#11120F";
+  const cream = "#F4F1E8";
+  const amber = monochrome ? cream : "#FFB400";
+  const mapFill = monochrome ? cream : amber;
+  const mapOpacity = monochrome ? 0.025 : 0.045;
+  const drone = cream;
+
+  const Propeller = ({ x, y, angle }: { x: number; y: number; angle: number }) => (
+    <g transform={`translate(${x} ${y}) rotate(${angle})`}>
+      <path d="M-15 -2 Q-10 -3 -2 -1 L-1 1 Q-8 1 -15 2Z M2 -1 Q10 -3 15 -2 L15 2 Q8 1 2 1Z" fill={drone} />
+    </g>
+  );
+
+  return (
+    <g>
+      {/* Natural Earth mainland + Tasmania, projected to retain geographic aspect ratio. */}
+      <path
+        d="M146.5 149.3L148.5 149.5L148.7 153.8L147.3 158L146.1 157L143.9 159.5L141.2 159.2L136.8 150.6L136.9 148.9L142.2 150.5Z"
+        fill={mapFill} fillOpacity={mapOpacity} stroke={amber} strokeOpacity=".78" strokeWidth="1.65" strokeLinejoin="round"
+      />
+      <path
+        d="M76.1 118.3L69.8 121L68 124.3L55.7 124.6L49.6 128.6L45 128.4L39.8 125.4L39.8 123.4L42 122L41.9 116.1L40.2 112.5L39.8 108.3L34.2 96.3L35.7 97.8L34.6 94.5L37.2 96.9L34.4 90L36.9 80.5L37.1 83.3L38.5 80.8L45.3 76.7L47.7 76.9L53.6 74L58.8 73L63.3 67.7L63.6 64.3L65.9 61.2L67.2 64.3L68.6 63.6L67.5 61.9L68.5 60.1L69.9 60.9L70.3 58.2L74.6 53.4L76 53.8L76.1 52.9L79.1 51.9L83.3 55.7L87.5 56L86.8 54L89.8 50.2L89.3 49.3L90.7 47.2L92.7 46L97.1 45.7L97.1 43.9L94.7 42.7L96.4 42.2L106 46.2L109.9 44.8L111.4 46.6L109.3 50L108.2 50.1L108.6 51.5L106.7 56.1L122.1 65.9L124.3 64.7L125.6 61.2L127 56.3L126.9 46.8L129.6 40.5L134.2 54.5L136.3 53.1L139 56.1L139.3 60.8L142.3 70.4L150.3 75.6L149.9 76.5L153 82.6L154.3 81.8L155.7 83.4L156.5 82.9L157 86.7L163.4 93.2L164.3 96.1L164.2 100.4L165.8 103.5L163.5 116.2L162.1 119.5L159.7 121.3L155.2 130.8L154.1 137.1L152.2 138.3L148.5 138.5L142.1 142.9L137.3 140.7L137.9 138.8L133.2 142.1L123.5 139.2L121.4 137L120 132.4L118.4 131L115.3 130.5L116.3 128.8L115.5 126.1L113.9 128.6L111 129.3L114.5 123.4L114.2 120.8L109.5 125.1L108.3 127.9L105.7 126.4L105.8 124.5L102.1 120.6L102.7 119.7L93 115.7L87.2 116L79.2 118.5Z"
+        fill={mapFill} fillOpacity={mapOpacity} stroke={amber} strokeOpacity=".78" strokeWidth="1.65" strokeLinejoin="round"
+      />
+
+      {/* Plotted leg and next waypoint sit behind the aircraft. */}
+      <path d="M43 141L57 128L74 115L88 99L96 84" fill="none" stroke={amber} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" strokeDasharray="1 5" />
+      <circle cx="43" cy="141" r="4.5" fill={ink} stroke={amber} strokeWidth="1.8" />
+      <circle cx="43" cy="141" r="1.3" fill={amber} />
+      <path d="M105 70L122 59L140 49" fill="none" stroke={amber} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="145" cy="46" r="5.8" fill={amber} />
+      <circle cx="145" cy="46" r="1.7" fill={ink} />
+
+      {/* Four long two-blade rotors, extended arms and distinct motor pods. */}
+      <Propeller x={67} y={73} angle={-24} />
+      <Propeller x={133} y={73} angle={24} />
+      <Propeller x={67} y={119} angle={24} />
+      <Propeller x={133} y={119} angle={-24} />
+      <path d="M85 83L69 73M115 83L131 73M85 99L69 118M115 99L131 118" fill="none" stroke={ink} strokeWidth="8" strokeLinecap="round" />
+      <path d="M85 83L69 73M115 83L131 73M85 99L69 118M115 99L131 118" fill="none" stroke={drone} strokeWidth="4.8" strokeLinecap="round" />
+      <g fill={ink} stroke={drone} strokeWidth="2">
+        <circle cx="67" cy="73" r="6.3" /><circle cx="133" cy="73" r="6.3" />
+        <circle cx="67" cy="119" r="6.3" /><circle cx="133" cy="119" r="6.3" />
+      </g>
+      <g fill={amber}>
+        <circle cx="67" cy="73" r="1.8" /><circle cx="133" cy="73" r="1.8" />
+        <circle cx="67" cy="119" r="1.8" /><circle cx="133" cy="119" r="1.8" />
+      </g>
+
+      {/* Broad angular enterprise fuselage, front sensor and compact gear. */}
+      <path d="M100 64L109 71L116 83L115 98L109 108L100 113L91 108L85 98L84 83L91 71Z"
+        fill={drone} stroke={ink} strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M100 67L100 79M92 77L100 74L108 77" fill="none" stroke={amber} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M87 97L82 110L82 120M113 97L118 110L118 120M82 120L93 120M107 120L118 120"
+        fill="none" stroke={ink} strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M87 97L82 110L82 120M113 97L118 110L118 120M82 120L93 120M107 120L118 120"
+        fill="none" stroke={drone} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M94 109L94 115M106 109L106 115" stroke={ink} strokeWidth="2.4" strokeLinecap="round" />
+      <rect x="93" y="114" width="14" height="12" rx="2.2" fill={drone} stroke={ink} strokeWidth="1.8" />
+      <circle cx="100" cy="121" r="3.1" fill={ink} />
+      <circle cx="100" cy="121" r="1.3" fill={amber} />
+
+      {/* Quiet crew-radio cue, not an alert or beacon. */}
+      <path d="M151 94Q157 100 151 106M156 90Q166 100 156 110" fill="none" stroke={amber} strokeWidth="1.7" strokeLinecap="round" />
+    </g>
+  );
+};
+
 const RouteMark = () => {
   return (
     <main className="route-mark-specimen">
@@ -76,7 +147,7 @@ const RouteMark = () => {
           width: 43px; height: 43px; flex: 0 0 43px; border-radius: 11px;
           display: grid; place-items: center;
         }
-        .rm-mini.light { background: var(--rm-paper); }
+        .rm-mini.light { background: var(--rm-ink); border: 1px solid rgba(255,180,0,.4); }
         .rm-mini.mono { background: #282923; border: 1px solid rgba(244,241,232,.18); }
         .rm-sample-title {
           color: var(--rm-paper); font-size: 9px; font-weight: 750;
@@ -102,38 +173,10 @@ const RouteMark = () => {
       <div className="rm-rule" />
 
       <section className="rm-core" aria-label="Route Mark logo concept">
-        <svg className="rm-icon" viewBox="0 0 200 200" role="img" aria-label="A UAV following a plotted route toward a waypoint">
+        <svg className="rm-icon" viewBox="0 0 200 200" role="img" aria-label="An enterprise quadcopter over an outline of Australia, following a plotted route">
           <rect x="5" y="5" width="190" height="190" rx="39" fill="#FFB400" />
           <rect x="11" y="11" width="178" height="178" rx="34" fill="#11120F" />
-          <path d="M30 136H48L60 124H76" fill="none" stroke="#F4F1E8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" opacity=".42" />
-          <path d="M48 136L63 121" fill="none" stroke="#FFB400" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="1 7" />
-          <circle cx="43" cy="141" r="6" fill="#11120F" stroke="#F4F1E8" strokeWidth="2" />
-          <circle cx="43" cy="141" r="1.7" fill="#F4F1E8" />
-          <path d="M89 72L113 49L135 49" fill="none" stroke="#FFB400" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="143" cy="49" r="8" fill="#FFB400" />
-          <circle cx="143" cy="49" r="2.3" fill="#11120F" />
-          <path d="M111 51L117 44M111 51L118 56" fill="none" stroke="#FFB400" strokeWidth="2" strokeLinecap="round" />
-
-          {/* Map-like route line turns into an aircraft's forward axis. */}
-          <path d="M43 141L70 114L82 102L98 86" fill="none" stroke="#FFB400" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="70" cy="114" r="3.6" fill="#11120F" stroke="#FFB400" strokeWidth="2" />
-          <circle cx="82" cy="102" r="2" fill="#FFB400" />
-          <path d="M98 86L108 75" fill="none" stroke="#FFB400" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1 6" />
-
-          {/* Purpose-built top-down quad: broad shoulders, protected rotor hubs, clear nose. */}
-          <path d="M99 78L111 91L130 101L124 107L108 102L106 121L100 130L94 121L92 102L76 107L70 101L89 91Z"
-            fill="#F4F1E8" stroke="#11120F" strokeWidth="2.2" strokeLinejoin="round" />
-          <path d="M99 78L99 94" stroke="#FFB400" strokeWidth="2.5" strokeLinecap="round" />
-          <path d="M82 101L69 92M116 101L129 92M94 117L82 126M106 117L118 126"
-            fill="none" stroke="#F4F1E8" strokeWidth="3" strokeLinecap="round" />
-          <circle cx="66" cy="89" r="8" fill="#11120F" stroke="#F4F1E8" strokeWidth="2" />
-          <circle cx="132" cy="89" r="8" fill="#11120F" stroke="#F4F1E8" strokeWidth="2" />
-          <circle cx="79" cy="129" r="7" fill="#11120F" stroke="#F4F1E8" strokeWidth="2" />
-          <circle cx="121" cy="129" r="7" fill="#11120F" stroke="#F4F1E8" strokeWidth="2" />
-          <path d="M147 116Q153 121 147 126M153 111Q163 121 153 131" fill="none" stroke="#FFB400" strokeWidth="1.8" strokeLinecap="round" opacity=".92" />
-          <circle cx="143" cy="121" r="2" fill="#FFB400" />
-          <path d="M48 156H152" stroke="#F4F1E8" strokeWidth="1" opacity=".13" />
-          <text x="100" y="170" textAnchor="middle" fill="#A9A79D" fontSize="7" fontWeight="700" letterSpacing="2">TRACK / ORIENT / CONNECT</text>
+          <AustraliaRouteAircraft />
         </svg>
 
         <div className="rm-wordmark">
@@ -146,25 +189,20 @@ const RouteMark = () => {
       <section className="rm-bottom" aria-label="Logo size and monochrome samples">
         <div className="rm-sample">
           <div className="rm-mini light">
-            <svg width="31" height="31" viewBox="0 0 48 48" aria-hidden="true">
-              <rect width="48" height="48" rx="11" fill="#11120F" />
-              <path d="M8 36L16 28L21 23L28 16L35 10" fill="none" stroke="#FFB400" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-              <circle cx="8" cy="36" r="2.3" fill="#11120F" stroke="#F4F1E8" strokeWidth="1.5" />
-              <circle cx="37" cy="9" r="3" fill="#FFB400" />
-              <path d="M28 14L31 20L36 23L34 25L29 24L28 30L26 33L24 30L23 24L18 25L16 23L21 20L24 14Z" fill="#F4F1E8" />
-              <path d="M37 29Q41 32 37 35" fill="none" stroke="#FFB400" strokeWidth="1.4" strokeLinecap="round" />
+            <svg width="39" height="39" viewBox="0 0 200 200" aria-hidden="true">
+              <rect x="5" y="5" width="190" height="190" rx="39" fill="#FFB400" />
+              <rect x="11" y="11" width="178" height="178" rx="34" fill="#11120F" />
+              <AustraliaRouteAircraft />
             </svg>
           </div>
-          <div><div className="rm-sample-title">Home-screen size</div><div className="rm-sample-note">Route + aircraft silhouette</div></div>
+          <div><div className="rm-sample-title">Home-screen size</div><div className="rm-sample-note">Australia + enterprise quad</div></div>
         </div>
         <div className="rm-sample">
           <div className="rm-mini mono">
-            <svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true">
-              <path d="M8 36L16 28L21 23L28 16L35 10" fill="none" stroke="#F4F1E8" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-              <circle cx="8" cy="36" r="2.3" fill="#282923" stroke="#F4F1E8" strokeWidth="1.5" />
-              <circle cx="37" cy="9" r="3" fill="#F4F1E8" />
-              <path d="M28 14L31 20L36 23L34 25L29 24L28 30L26 33L24 30L23 24L18 25L16 23L21 20L24 14Z" fill="#F4F1E8" />
-              <path d="M37 29Q41 32 37 35" fill="none" stroke="#F4F1E8" strokeWidth="1.4" strokeLinecap="round" />
+            <svg width="39" height="39" viewBox="0 0 200 200" aria-hidden="true">
+              <rect x="5" y="5" width="190" height="190" rx="39" fill="#F4F1E8" />
+              <rect x="11" y="11" width="178" height="178" rx="34" fill="#11120F" />
+              <AustraliaRouteAircraft monochrome />
             </svg>
           </div>
           <div><div className="rm-sample-title">Single-colour</div><div className="rm-sample-note">Still reads in field print</div></div>
