@@ -57,7 +57,81 @@ export type LocalDocument = {
   localUri: string;
   importedAt: string;
   contentState: 'user-imported-unverified';
-  textContent?: string;
+  manualMetadata?: ManualSourceMetadata;
+  analysisIndexUri?: string;
+  analysisStatus?: 'not-analyzed' | 'ready' | 'failed';
+  analysisError?: string;
+};
+
+export type ManualSourceMetadata = {
+  operatorName: string;
+  reocLabel: string;
+  sourceIssuer: string;
+  manualTitle: string;
+  manualVersion: string;
+  country: string;
+  region: string;
+  effectiveDateNote: string;
+  rightsNote: string;
+  rightsConfirmed: boolean;
+};
+
+export type ManualPageMethod = 'embedded-text' | 'vision-ocr' | 'plain-text' | 'empty';
+
+export type ExtractedManualPage = {
+  pageNumber: number | null;
+  method: ManualPageMethod;
+  text: string;
+};
+
+export type ManualCandidateKind =
+  | 'rule'
+  | 'procedure'
+  | 'checklist'
+  | 'communications'
+  | 'operating-figure';
+
+export type ManualCandidateStatus = 'review-required' | 'accepted' | 'discarded';
+
+export type ManualCandidate = {
+  id: string;
+  kind: ManualCandidateKind;
+  title: string;
+  proposedText: string;
+  evidenceText: string;
+  pageNumber: number | null;
+  section: string;
+  sourceReference: string;
+  status: ManualCandidateStatus;
+  possibleConflictWith: string[];
+};
+
+export type ManualAnalysisIndex = {
+  schemaVersion: 1;
+  documentId: string;
+  sourceFileName: string;
+  sourceMimeType: string;
+  extractionMethod: 'pdf' | 'text';
+  createdAt: string;
+  metadata: ManualSourceMetadata;
+  pages: ExtractedManualPage[];
+  candidates: ManualCandidate[];
+  reviewCount: number;
+  warnings: string[];
+};
+
+export type ManualPackDraft = {
+  schemaVersion: 1;
+  packId: string;
+  name: string;
+  issuer: string;
+  jurisdiction: { country: string; region: string };
+  version: string;
+  sourceNote: string;
+  rightsSummary: string;
+  documents: PackDocument[];
+  rules: PackRule[];
+  checklists: PackChecklist[];
 };
 
 export type IncidentFrequency = {

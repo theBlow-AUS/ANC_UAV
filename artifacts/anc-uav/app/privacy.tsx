@@ -35,7 +35,7 @@ export default function PrivacyScreen() {
     },
     {
       title: 'Imported files and notes',
-      body: 'Imported documents and content packs stay in app storage. Text and operator-entered incident assignment notes are held in local app preferences. Use the Library removal control for imported files.',
+      body: 'Imported documents and content packs stay in app storage. Manual analysis stores extracted page text, iOS OCR output, operator/ReOC metadata and your review decisions in ordinary local files. PDFKit and Apple Vision process PDFs on the iOS device; manual content is not sent to a server, AI service or OCR provider. Text and operator-entered incident assignment notes remain local. Use Remove local file in the Library to delete a manual and its search index; reviewed packs created from it remain separate until you remove them.',
     },
     {
       title: 'Local UAV weather',

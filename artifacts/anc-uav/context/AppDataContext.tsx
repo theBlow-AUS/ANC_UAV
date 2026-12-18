@@ -32,10 +32,12 @@ type AppDataContextValue = AppData & {
   hydrated: boolean;
   storageError: string | null;
   activePack: AgencyContentPack;
-  selectPack: (packId: string) => Promise<void>;
-  addPack: (pack: AgencyContentPack) => Promise<void>;
-  addLocalDocument: (document: LocalDocument) => Promise<void>;
-  removeLocalDocument: (id: string) => Promise<void>;
+  selectPack: (packId: string) => Promise<boolean>;
+  addPack: (pack: AgencyContentPack, activate?: boolean) => Promise<boolean>;
+  removePack: (packId: string) => Promise<boolean>;
+  addLocalDocument: (document: LocalDocument) => Promise<boolean>;
+  updateLocalDocument: (document: LocalDocument) => Promise<boolean>;
+  removeLocalDocument: (id: string) => Promise<boolean>;
   addIncidentFrequency: (frequency: IncidentFrequency) => Promise<void>;
   removeIncidentFrequency: (id: string) => Promise<void>;
   setVaultProviderSaved: (provider: VaultProvider, saved: boolean) => Promise<void>;
@@ -48,11 +50,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
   const dataRef = useRef<AppData>(initialData);
+  const commitQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let mounted = true;
     AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
+      .then(async (raw) => {
         if (!mounted) return;
         if (raw) {
           const saved = JSON.parse(raw) as Partial<AppData>;
@@ -64,12 +67,22 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
                 Boolean(pack?.id) && pack.id !== RFS_PACK.id && !pack.isBuiltIn,
             ),
           ];
+          let hasLegacyText = false;
+          const localDocuments = Array.isArray(saved.localDocuments)
+            ? saved.localDocuments.map((document) => {
+                const legacy = document as typeof document & { textContent?: unknown };
+                if (typeof legacy.textContent === 'string') hasLegacyText = true;
+                const withoutLegacyText = { ...legacy };
+                delete withoutLegacyText.textContent;
+                return withoutLegacyText;
+              })
+            : [];
           const candidate: AppData = {
             packs,
             activePackId: packs.some((pack) => pack.id === saved.activePackId)
               ? (saved.activePackId as string)
               : RFS_PACK.id,
-            localDocuments: Array.isArray(saved.localDocuments) ? saved.localDocuments : [],
+            localDocuments,
             incidentFrequencies: Array.isArray(saved.incidentFrequencies)
               ? saved.incidentFrequencies
               : [],
@@ -79,6 +92,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           };
           dataRef.current = candidate;
           setData(candidate);
+          if (hasLegacyText) {
+            try {
+              await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(candidate));
+            } catch {
+              if (mounted) {
+                setStorageError('Older imported text was removed from the app state but could not be cleared from saved preferences.');
+              }
+            }
+          }
         }
       })
       .catch(() => {
@@ -92,60 +114,92 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const commit = useCallback(async (update: (current: AppData) => AppData) => {
-    const next = update(dataRef.current);
-    dataRef.current = next;
-    setData(next);
-    try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      setStorageError(null);
-    } catch {
-      setStorageError('This change could not be saved to device storage.');
-    }
+  const commit = useCallback((update: (current: AppData) => AppData) => {
+    const write = commitQueue.current.then(async () => {
+      const next = update(dataRef.current);
+      try {
+        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        dataRef.current = next;
+        setData(next);
+        setStorageError(null);
+        return true;
+      } catch {
+        setStorageError('This change could not be saved to device storage.');
+        return false;
+      }
+    });
+    commitQueue.current = write.then(() => undefined, () => undefined);
+    return write;
   }, []);
 
   const selectPack = useCallback(
-    async (packId: string) => {
-      await commit((current) =>
+    (packId: string) =>
+      commit((current) =>
         current.packs.some((pack) => pack.id === packId)
           ? { ...current, activePackId: packId }
           : current,
-      );
-    },
+      ),
     [commit],
   );
 
   const addPack = useCallback(
-    async (pack: AgencyContentPack) => {
-      await commit((current) => ({
+    (pack: AgencyContentPack, activate = true) =>
+      commit((current) => ({
         ...current,
         packs: [...current.packs.filter((item) => item.id !== pack.id), pack],
-        activePackId: pack.id,
-      }));
+        activePackId: activate ? pack.id : current.activePackId,
+      })),
+    [commit],
+  );
+
+  const removePack = useCallback(
+    (packId: string) => {
+      const pack = dataRef.current.packs.find((item) => item.id === packId);
+      if (!pack || pack.isBuiltIn || dataRef.current.activePackId === packId) {
+        return Promise.resolve(false);
+      }
+      let removed = false;
+      return commit((current) => {
+        const currentPack = current.packs.find((item) => item.id === packId);
+        if (!currentPack || currentPack.isBuiltIn || current.activePackId === packId) {
+          return current;
+        }
+        removed = true;
+        return { ...current, packs: current.packs.filter((item) => item.id !== packId) };
+      }).then((saved) => saved && removed);
     },
     [commit],
   );
 
   const addLocalDocument = useCallback(
-    async (document: LocalDocument) => {
-      await commit((current) => ({
+    (document: LocalDocument) =>
+      commit((current) => ({
         ...current,
         localDocuments: [
           document,
           ...current.localDocuments.filter((item) => item.id !== document.id),
         ],
-      }));
-    },
+      })),
+    [commit],
+  );
+
+  const updateLocalDocument = useCallback(
+    (document: LocalDocument) =>
+      commit((current) => ({
+        ...current,
+        localDocuments: current.localDocuments.map((item) =>
+          item.id === document.id ? document : item,
+        ),
+      })),
     [commit],
   );
 
   const removeLocalDocument = useCallback(
-    async (id: string) => {
-      await commit((current) => ({
+    (id: string) =>
+      commit((current) => ({
         ...current,
         localDocuments: current.localDocuments.filter((item) => item.id !== id),
-      }));
-    },
+      })),
     [commit],
   );
 
@@ -191,7 +245,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       storageError,
       selectPack,
       addPack,
+      removePack,
       addLocalDocument,
+      updateLocalDocument,
       removeLocalDocument,
       addIncidentFrequency,
       removeIncidentFrequency,
@@ -204,7 +260,9 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       storageError,
       selectPack,
       addPack,
+      removePack,
       addLocalDocument,
+      updateLocalDocument,
       removeLocalDocument,
       addIncidentFrequency,
       removeIncidentFrequency,

@@ -7,10 +7,11 @@ import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '@/c
 import { useColors } from '@/hooks/useColors';
 import { useAppData } from '@/context/AppDataContext';
 import { deleteImportedFile, pickAndImportContent } from '@/lib/imports';
+import { deleteManualAnalysisIndex } from '@/lib/manual-analysis-storage';
 
 export default function LibraryScreen() {
   const colors = useColors();
-  const { packs, activePack, localDocuments, selectPack, addPack, addLocalDocument, removeLocalDocument } = useAppData();
+  const { packs, activePack, localDocuments, selectPack, addPack, addLocalDocument, removeLocalDocument, removePack } = useAppData();
   const [busy, setBusy] = useState(false);
 
   async function importContent() {
@@ -20,13 +21,18 @@ export default function LibraryScreen() {
       const imported = await pickAndImportContent();
       if (!imported) return;
       if (imported.kind === 'pack') {
-        await addPack(imported.pack);
+        const saved = await addPack(imported.pack);
+        if (!saved) throw new Error('The pack could not be recorded in local app storage.');
         Alert.alert(
           'Pack imported',
           `${imported.pack.name} is stored locally and remains unverified. It cannot establish operational approval.`,
         );
       } else {
-        await addLocalDocument(imported.document);
+        const saved = await addLocalDocument(imported.document);
+        if (!saved) {
+          await deleteImportedFile(imported.document.localUri);
+          throw new Error('The file could not be recorded in local app storage.');
+        }
         Alert.alert('Document imported', 'The file is stored on this device and marked unverified.');
       }
     } catch (error) {
@@ -47,8 +53,11 @@ export default function LibraryScreen() {
     }
   }
 
-  function confirmRemoveDocument(documentId: string, uri: string) {
-    Alert.alert('Remove imported file?', 'This deletes the local copy and its library record from this device.', [
+  function confirmRemoveDocument(document: (typeof localDocuments)[number]) {
+    Alert.alert(
+      'Remove imported file?',
+      'This removes the source and extracted search index. Reviewed packs remain in the library until you remove them separately.',
+      [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',
@@ -56,15 +65,45 @@ export default function LibraryScreen() {
         onPress: () => {
           void (async () => {
             try {
-              await deleteImportedFile(uri);
-              await removeLocalDocument(documentId);
+              await deleteImportedFile(document.localUri);
+              await deleteManualAnalysisIndex(document.analysisIndexUri);
+              const removed = await removeLocalDocument(document.id);
+              if (!removed) throw new Error('The library record could not be removed.');
             } catch {
-              Alert.alert('Remove failed', 'The local file could not be deleted.');
+              Alert.alert('Remove failed', 'The library record or local file could not be removed. Try again.');
             }
           })();
         },
       },
-    ]);
+      ],
+    );
+  }
+
+  function confirmRemoveManualPack(packId: string, packName: string) {
+    Alert.alert(
+      'Remove reviewed manual pack?',
+      `This removes only ${packName}. The imported source manual and other pack versions remain.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove pack',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              const removed = await removePack(packId);
+              if (!removed) {
+                Alert.alert(
+                  'Pack not removed',
+                  activePack.id === packId
+                    ? 'Select another content pack first. ANC UAV will not switch packs automatically.'
+                    : 'The pack could not be removed from device storage.',
+                );
+              }
+            })();
+          },
+        },
+      ],
+    );
   }
 
   return (
@@ -82,28 +121,39 @@ export default function LibraryScreen() {
       {packs.map((pack) => {
         const selected = pack.id === activePack.id;
         return (
-          <Pressable
-            key={pack.id}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            testID={`content-pack-${pack.id}`}
-            onPress={() => void selectPack(pack.id)}
-          >
-            <Panel style={selected ? { borderColor: colors.primary, borderWidth: 2 } : undefined}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>{pack.name}</Text>
-                  <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-                    {pack.issuer} · {pack.jurisdiction.country} · {pack.jurisdiction.region}
-                  </Text>
+          <View key={pack.id}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              testID={`content-pack-${pack.id}`}
+              onPress={() => void selectPack(pack.id)}
+            >
+              <Panel style={selected ? { borderColor: colors.primary, borderWidth: 2 } : undefined}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>{pack.name}</Text>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                      {pack.issuer} · {pack.jurisdiction.country} · {pack.jurisdiction.region}
+                    </Text>
+                  </View>
+                  <Badge tone={selected ? 'good' : 'warning'}>{selected ? 'ACTIVE' : pack.isBuiltIn ? 'REVIEW' : 'UNVERIFIED'}</Badge>
                 </View>
-                <Badge tone={selected ? 'good' : 'warning'}>{selected ? 'ACTIVE' : pack.isBuiltIn ? 'REVIEW' : 'UNVERIFIED'}</Badge>
-              </View>
-              <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
-                Version {pack.version} · {pack.documents.length} source document{pack.documents.length === 1 ? '' : 's'} · {pack.rules.length} reference entr{pack.rules.length === 1 ? 'y' : 'ies'} · {pack.checklists.length} checklist{pack.checklists.length === 1 ? '' : 's'}
-              </Text>
-            </Panel>
-          </Pressable>
+                <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+                  Version {pack.version} · {pack.documents.length} source document{pack.documents.length === 1 ? '' : 's'} · {pack.rules.length} reference entr{pack.rules.length === 1 ? 'y' : 'ies'} · {pack.checklists.length} checklist{pack.checklists.length === 1 ? '' : 's'}
+                </Text>
+              </Panel>
+            </Pressable>
+            {pack.packId.startsWith('manual-') && !pack.isBuiltIn ? (
+              <ActionButton
+                label={selected ? 'Select another pack before removal' : 'Remove reviewed manual pack'}
+                icon="trash-2"
+                secondary
+                disabled={selected}
+                onPress={() => confirmRemoveManualPack(pack.id, pack.name)}
+                testID={`remove-manual-pack-${pack.id}`}
+              />
+            ) : null}
+          </View>
         );
       })}
 
@@ -140,8 +190,15 @@ export default function LibraryScreen() {
           testID="import-local-content"
         />
         <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
-          No account, cloud drive, or Replit service is used. Text files are saved locally; PDFs are stored locally and opened with the device preview. PDF text is not extracted in this iteration.
+          No account or cloud service is used. Text content, extracted pages, OCR results, and review records stay in app-local files and may be included in device backups. Password-protected PDFs and files over 30 MB are not supported.
         </Text>
+        <ActionButton
+          label="Search analyzed manuals"
+          icon="search"
+          secondary
+          onPress={() => router.push('/manual-search')}
+          testID="search-offline-manuals"
+        />
       </Panel>
 
       <SectionHeading title="Imported documents" detail={`${localDocuments.length} stored on this device`} />
@@ -160,6 +217,12 @@ export default function LibraryScreen() {
               {document.issuer} · {document.jurisdiction} · stored locally
             </Text>
             <ActionButton
+              label={document.analysisStatus === 'ready' ? 'Review manual analysis' : 'Analyze on device'}
+              icon="cpu"
+              onPress={() => router.push({ pathname: '/manual-analysis', params: { documentId: document.id } })}
+              testID={`analyze-imported-manual-${document.id}`}
+            />
+            <ActionButton
               label={document.mimeType === 'application/pdf' ? 'Open device preview' : 'Read text'}
               icon="external-link"
               secondary
@@ -175,7 +238,7 @@ export default function LibraryScreen() {
               label="Remove local file"
               icon="trash-2"
               secondary
-              onPress={() => confirmRemoveDocument(document.id, document.localUri)}
+              onPress={() => confirmRemoveDocument(document)}
             />
           </Panel>
         ))

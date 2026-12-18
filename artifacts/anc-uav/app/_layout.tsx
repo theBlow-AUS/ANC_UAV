@@ -23,6 +23,8 @@ function RootLayoutNav() {
       <Stack.Screen name="references" />
       <Stack.Screen name="add-assignment" />
       <Stack.Screen name="imported-document" />
+      <Stack.Screen name="manual-analysis" />
+      <Stack.Screen name="manual-search" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="quick-reference" />
     </Stack>
