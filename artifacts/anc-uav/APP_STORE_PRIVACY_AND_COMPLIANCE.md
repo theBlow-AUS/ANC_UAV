@@ -22,6 +22,7 @@ The initial target is iPhone and iPad, in portrait and landscape. Android is a l
 | Saved operational phone contacts | User-entered contact names and numbers for operational use | App-local preferences; calling is optional and initiated by the user; ANC UAV has no emergency-call feature and blocks 000 |
 | ReOC/operator labels, operating profile versions, reference limits and aircraft distances | Operator-configured offline reference sets | Ordinary app-local preferences, not the credential vault; not uploaded; may be included in operating-system backups |
 | Imported PDF, Markdown, text, or JSON pack | Offline reference material | Copied to app-local device storage; not uploaded |
+| Extracted manual text, local OCR output, operator/ReOC metadata and review decisions | Offline search and user-reviewed reference-pack creation | Separate ordinary app-local files; iOS uses PDFKit and Apple Vision on device; no AI/OCR provider or app-server transmission; may be included in device backups |
 | Existing NAIPS or Airservices account entry | Provider Access is off; existing secure-store values are retained and are not accessed or deleted | Any pre-existing value remains in iOS Keychain or Android Keystore; no provider sign-in or download is available |
 | Authorized local reference snapshots | Offline AIP PDF, NAIPS PDF/text, or historical camera image | Manifest provenance, declared issue/capture and effective dates, rights/use assertions and files in native app-local storage; not uploaded; assertions unverified |
 | CASA / myID credentials | Not collected | No input or sign-in flow is provided |
@@ -43,6 +44,7 @@ The separate public-domain OurAirports reference has a user-triggered update act
 - Location permission is requested only after the user asks to use current location.
 - Weather separately requires non-commercial-use / location-sharing consent and an explicit GPS-weather action. Clear saved weather deletes the forecast snapshot and consent. There is no launch or background weather request; live retrieval needs internet, while the last saved forecast remains readable with timestamps.
 - A user can remove imported documents from the local library.
+- Removing an imported manual also removes its extracted search index. Reviewed content packs remain separate and require individual removal. iOS manual OCR uses Apple Vision and PDFKit locally; it does not upload the document or extracted text.
 - A user can create, edit, select and delete local operating profiles and versions in Settings. Profile values and ReOC/manual labels are unverified operator declarations, not authorisations. Deleting the active version clears selection without selecting a replacement. See `OPERATING_PROFILES.md`.
 - Provider Access is disabled. The app does not read or delete pre-existing credential-vault values and makes no provider requests from that route.
 - Map's OpenAIP accordion offers explicit version checks/downloads, cancellation before committing, overlay visibility, reference search, removal, and iOS sharing of normalized public reference data with licence/attribution. Sharing uses the native chooser and includes no key or operator-entered data. Removing downloaded data deletes this source's snapshot generations and API detail cache, not its key, bundled data, user imports or other-provider entries.
@@ -73,6 +75,10 @@ Snapshot files are ordinary app files, not protected vault credentials. They may
 - Weather-camera snapshots are labelled **HISTORICAL IMAGE — NOT CURRENT WEATHER** at all times, including immediately after import. They are not live weather observations. Missing local coverage is not a safe/clear result.
 
 ### Pre-submission release gates
+
+Use [`TESTFLIGHT_BETA_FIELD_REQUIREMENTS.md`](TESTFLIGHT_BETA_FIELD_REQUIREMENTS.md) for the first internal beta's app notes, store fields, privacy reminders, and device/field acceptance checklist.
+
+The publisher name supplied for the beta is **Angus Bullough**; confirm it matches the Apple seller account. After the approved documentation update is published to GitHub, verify the direct policy/support pages show the current versions before using those URLs in the store record.
 
 1. Verify redistribution rights for every included manual, quick reference, dataset, map layer, logo and frequency source, retaining applicable licences/public-domain releases and obtaining written permission where required. Independently review operational content; a data licence is not aviation approval.
 2. Review the App Store Review Guidelines and complete the App Privacy questionnaire using the final app binary and actual third-party SDK inventory.

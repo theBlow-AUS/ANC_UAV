@@ -4,11 +4,15 @@
 
 **For:** The current iOS-first RPAS/UAV reference app
 
-**Last updated:** 10 November 2026
+**Last updated:** 18 December 2026
 
 **Support:** [support@ignisse.app](mailto:support@ignisse.app)
 
 **Privacy Policy:** [Privacy/Privacy-Policy.md](../Privacy/Privacy-Policy.md)
+
+**Public support page:** https://github.com/theBlow-AUS/ANC_UAV/blob/main/Support/ANC-UAV-Support-Guide.md
+
+**Public privacy policy:** https://github.com/theBlow-AUS/ANC_UAV/blob/main/Privacy/Privacy-Policy.md
 
 > ANC UAV is an offline-first reference tool, not an aviation authority, approved flight-planning system, or substitute for your current operations manual, official aeronautical information or agency procedures. Verify operational limits and frequencies before use.
 
@@ -94,7 +98,7 @@ OpenAIP is a partial, uncertified secondary reference. The map's point lookup is
 
 ## 4. Build profiles for your ReOC
 
-Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you enter; it does **not** verify a ReOC, read your manuals, approve a profile, determine whether VLOS/EVLOS/BVLOS is authorised, or calculate limits from the operation label.
+Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you enter; it does **not** verify a ReOC or manual, approve a profile, determine whether VLOS/EVLOS/BVLOS is authorised, or calculate limits from the operation label. The manual-analysis tool can extract and suggest references, but it never copies a suggestion into a profile or activates a profile.
 
 ### Create a first profile
 
@@ -103,7 +107,7 @@ Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you
 3. Give the profile a meaningful **Profile name**, for example `Baseline RPAS` or `Survey operations`.
 4. Enter a unique **Version label** within this profile. Include a manual version or date if useful, for example `Manual 4.2 — 2026-11`.
 5. Select the operation type: **VLOS**, **EVLOS**, **BVLOS**, or **Custom**. A custom operation also needs a short description. This is a label only; it does not alter any number or establish approval.
-6. Add a concise **Manual reference** and optional **Effective note**. For example, record the manual title, revision and section where you checked the values. These fields are notes only; the app does not import or verify the manual. Do not enter passwords or credentials.
+6. Add a concise **Manual reference** and optional **Effective note**. For example, record the manual title, revision and section where you checked the values. These fields are notes only; manual-analysis suggestions do not populate or verify the profile. Do not enter passwords or credentials.
 7. Check and replace the four limits with the figures from your approved manual:
    - Maximum height AGL — metres
    - Distance from people — metres
@@ -151,6 +155,16 @@ ANC UAV has no emergency-call button or 000 calling function. Saved contacts are
 ### Library and local documents
 
 Use **Settings → Content & privacy → Packs and library** for installed content and documents. Local navigation packs are separate from Map's managed OpenAIP downloads.
+
+### Import, analyze and search a manual offline
+
+1. In **Settings → Content & privacy → Packs and library**, choose **Choose a local file** and select a PDF, Markdown file or plain-text file. DOCX and other formats are not supported. The current import limit is 30 MB; text files are limited to 180,000 characters. PDF analysis is capped at 200 pages and 900,000 extracted characters.
+2. Open the imported file and choose **Analyze on device**. Enter the operator name, optional ReOC label, manual title and revision, issuer, country/region, effective-date note and the basis for keeping the file offline. Confirm that you are permitted to store it.
+3. Choose **Extract and analyze**. Text and Markdown are read locally. In a compiled iOS app, PDFKit reads embedded text and Apple Vision recognizes scanned pages on the device. The app does not upload manuals or use a cloud AI/OCR service. Expo Go and browser preview cannot run the native PDF/OCR path; Android OCR is not included in this first implementation.
+4. Review each suggested rule, procedure, checklist item, communications reference or operating figure. Open a suggestion to compare its exact extracted passage, page/section reference and any possible differing figure. OCR and keyword matching can be wrong or incomplete. Edit, accept or discard each suggestion; acceptance is your review decision, not verification or approval.
+5. Choose **Save accepted entries as a local pack** to create a separate unverified version. The pack is stored locally but is not activated, and it does not change an operating profile. To use a figure in a profile, independently confirm it against the current controlled manual and enter it through **Settings → Profiles**.
+6. Choose **Search analyzed manuals** to search every available local index by words. Results show the manual and source page/section; read the original source before relying on a match.
+7. **Remove local file** in the Library deletes the imported source and extracted search index. Saved reviewed packs are separate: remove them individually from the manual-analysis screen or Library. An active pack must be changed explicitly before removal; the app never switches packs automatically. Ordinary files may be included in device backups; the app does not claim these files are encrypted or excluded from backup.
 
 Use **Reference snapshots & updates** only for material you are authorised to store offline. Obtain it through the provider's permitted channel, confirm the rights and intended use for your operator, and then import the local manifest and matching file. The import is not an Airservices or NAIPS download; it does not bypass a sign-in, grant storage rights or verify the file. Dates, source and permission statements remain user-supplied and unverified. See [Authorized local reference snapshots](../artifacts/anc-uav/content-packs/REFERENCE_SNAPSHOTS.md) before importing.
 

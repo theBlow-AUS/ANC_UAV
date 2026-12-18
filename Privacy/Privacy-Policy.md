@@ -2,17 +2,17 @@
 
 **Aviate.Navigate.Communicate (ANC UAV)**
 
-**Effective:** 10 November 2026
+**Effective:** 18 December 2026
 
-**Last updated:** 10 November 2026
+**Last updated:** 18 December 2026
 
-> **Publication status:** This draft is based on the current first-iteration app source and its documented service connections. It is not legal advice, a security certification, or confirmation that an app-store submission complies with every current requirement. The publisher's legal name and final release-build disclosures must be confirmed before publication. See the publisher note at the end.
+> **Publication status:** This draft is based on the current first-iteration app source and its documented service connections. It is not legal advice, a security certification, or confirmation that an app-store submission complies with every current requirement. The publisher name supplied for the beta must still be matched to the Apple seller account, and final release-build disclosures must be confirmed before publication. See the publisher note at the end.
 
 ## 1. Who is responsible
 
 ANC UAV is an iOS-first mobile reference app for RPAS/UAV operators. The person or legal entity that publishes the app under the name shown on the applicable Apple App Store or Google Play listing is responsible for this policy.
 
-**Publisher legal name:** [Confirm the exact individual or registered entity before publication.]
+**Publisher legal name:** Angus Bullough
 
 For privacy questions, access or correction requests, and complaints, contact:
 
@@ -29,7 +29,7 @@ The app uses information when you choose a feature that needs it. Most of it sta
 - **Location and coordinates:** A one-time device location used for a requested measurement or nearby reference search. Coordinates you type or select on the map are used locally. The optional weather feature is described in section 3.
 - **Operating profiles:** Operator or ReOC labels, profile and version names, VLOS/EVLOS/BVLOS or custom operation labels, manual/effective-date notes, configured separation figures, and aircraft names/distances. These are stored in ordinary local app preferences, not the secure credential store. They may be included in operating-system backups.
 - **Operational contacts and incident notes:** Contact names/numbers you enter, and incident/sector frequency notes you choose to record, are saved locally. They can contain personal or operationally sensitive information.
-- **Imported content:** Documents, navigation or agency packs, and authorised reference snapshots you choose to import are stored on the device. The app does not upload their contents to an ANC UAV server.
+- **Imported content and manual analysis:** Documents, navigation or agency packs, and authorised reference snapshots you choose to import are stored on the device. If you analyze a manual, its extracted page text, on-device OCR output, operator/ReOC labels, source notes, review decisions and generated local packs are also stored on the device. iOS PDF extraction and scanned-page recognition use PDFKit and Apple Vision on the device. Manual content is not uploaded to ANC UAV, Replit, an AI service or an OCR provider.
 - **Map and aviation reference data:** Map tiles, public airport/airspace reference downloads, and their local caches are stored on the device as described below.
 - **Tool inputs:** Pasted NOTAMs and MET briefings and coordinate-calculator inputs are processed in the app. NOTAM and MET text is temporary app memory; it is not saved or sent to an AI service. It can remain on screen while you use the tool, including when its accordion is collapsed.
 - **Optional OpenAIP client key:** If you choose to save your own key, it is stored using native device-protected storage and used only for a detail request you explicitly start. See section 4.
@@ -71,7 +71,7 @@ Opening an external source or licence link uses your device's browser. ANC UAV d
 
 ## 5. Local storage, security and backups
 
-Profiles, notes, preferences, weather snapshots, imported material, downloaded reference data and map packs use ordinary app-local storage. These items are not all encrypted by ANC UAV. Their protection depends on the device, operating system, device security settings and backup configuration. Ordinary local files and preferences may be included in operating-system backups. Backup and uninstall behaviour must not be assumed to securely erase every copy.
+Profiles, notes, preferences, weather snapshots, imported material, extracted manual text and OCR output, review records, downloaded reference data and map packs use ordinary app-local storage. These items are not all encrypted by ANC UAV. Their protection depends on the device, operating system, device security settings and backup configuration. Ordinary local files and preferences may be included in operating-system backups. Backup and uninstall behaviour must not be assumed to securely erase every copy.
 
 An optional personal OpenAIP key is different: on a supported native build with device authentication enrolled, it is held in operating-system secure storage (iOS Keychain / Android Keystore-backed SecureStore). The key is not stored in a profile, downloaded file, ordinary preferences, URL, app bundle or ANC UAV server. The key is briefly available in app memory for an explicit HTTPS request to OpenAIP. Device-protected storage is not a guarantee against a compromised device, operating system or provider. Keychain entries may remain on the device after app removal or be affected by biometric-enrolment changes.
 
@@ -101,6 +101,7 @@ You can manage local information in the app:
 - **Downloaded OpenAIP data:** Use **Remove downloaded data** in Map. This removes its downloaded snapshot and cached API details, but not the optional key, bundled reference, map tiles, other providers' data or imports.
 - **OpenAIP key:** Remove it separately in the key section. Removing the key leaves saved public data and cached details.
 - **Offline map tiles:** Delete the individual saved map in Map.
+- **Imported manuals and extracted text:** Use **Remove local file** in the Library. This removes the imported source and its extracted search index. Reviewed packs created from that manual remain separate in the library until removed individually.
 - **Imported files and reference snapshots:** Use their removal controls in Library/Reference snapshots.
 - **NOTAM and MET tool text:** Use **Clear text** in the tool.
 
@@ -130,4 +131,4 @@ This policy supplements, but does not replace, Apple's App Privacy details or Go
 
 ---
 
-**Publisher check before public release:** Replace or confirm the publisher identity above with the exact person or legal entity responsible for the app and make it consistent with the Apple and Google store accounts. Confirm its privacy contact, applicable jurisdictions, final SDK/network inventory, provider terms, policy URL and store privacy declarations against the release build. This draft has not been approved by Apple, Google or a lawyer.
+**Publisher check before public release:** Confirm that Angus Bullough is the exact person or legal entity responsible for the app and that this name matches the Apple and Google store accounts. Confirm the privacy contact, applicable jurisdictions, final SDK/network inventory, provider terms, policy URL and store privacy declarations against the release build. This draft has not been approved by Apple, Google or a lawyer.
