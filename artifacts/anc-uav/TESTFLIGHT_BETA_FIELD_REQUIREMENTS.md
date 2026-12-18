@@ -92,7 +92,7 @@ Before inviting testers, compare the final binary against `Privacy/Privacy-Polic
 - The optional OpenAIP key uses device-protected storage in a supported native build. It is not the same as the disabled general Provider Access vault.
 - The configured Face ID permission text now describes protection for the optional OpenAIP key, not generic “account entries.” Verify the native prompt in the archive.
 - Support email is `support@ignisse.app`. Do not include precise location, API keys, passwords, complete licensed manuals, raw operational contact lists, or sensitive incident details in feedback.
-- Before this documentation update, the public GitHub policy/support pages showed 10 November 2026 copies. After the update is published, verify both direct pages show the current local documents before entering them in the store record.
+- The public GitHub privacy and support pages now show the current documents and were verified on 18 December 2026. Recheck them before entering the URLs in the store record.
 
 ## 5. Field-test requirements
 
@@ -223,20 +223,21 @@ Do **not** attach API keys, passwords, precise location, full profiles/backups, 
 
 ## 7. Go / no-go gates
 
-Do not upload the first beta until every required gate is either complete or explicitly approved as a documented beta limitation.
+Do not invite TestFlight testers until every required gate is complete or explicitly approved as a documented beta limitation. An internal-only candidate upload solely to complete native acceptance requires separate publisher approval and must not be treated as a validated release.
 
-- [ ] Publisher confirms a stable iOS bundle identifier and first store version.
-- [ ] Publisher legal identity, public privacy URL, and public support URL are final.
+- [x] Publisher supplied the stable iOS bundle identifier and first version; `au.replit.ancuav` is set in the current Replit app config.
+- [ ] Apple developer team confirms the bundle identifier is available, and the publisher name matches the seller account.
+- [x] Public privacy and support URLs are final and both pages have been checked.
 - [ ] Face ID and location purpose strings accurately describe current behavior.
 - [ ] App icon, display name, orientations, and tablet support are checked in the native archive.
-- [ ] Exact bundled content, logo, map sources, and aviation datasets have a documented use-rights basis; no unapproved supplied manual is bundled.
+- [x] Publisher confirmed rights for the exact internal-beta content and assets on 18 December 2026; retain supporting evidence with release records and do not bundle unapproved manuals.
 - [ ] App Privacy answers and age rating match the final binary and SDK inventory.
 - [ ] Native iPhone/iPad checks cover manual PDF/OCR, MapLibre/offline tiles, SecureStore, permission denial, rotation, deletion, storage pressure, offline launch, and backup/reinstall behavior.
 - [ ] No unresolved critical crash, silent data loss, misleading “clear/current/verified” state, or unsafe operational implication remains.
 - [ ] Internal tester list and feedback handling are ready; external testing remains out of scope.
 - [ ] The publisher reviews the current App Store Connect, TestFlight, and Replit Expo Launch screens before authorizing an upload.
 
-**Known blockers at document preparation:** Confirm that `au.replit.ancuav` is available to the Apple developer team and that Angus Bullough matches the seller account; verify that the direct public policy/support pages show the current documents; native OCR/MapLibre/SecureStore behavior has not been verified in a TestFlight binary; and source-content rights need release-specific confirmation.
+**Remaining blockers:** Confirm that `au.replit.ancuav` is available to the Apple developer team and that Angus Bullough matches the seller account; complete physical-device acceptance for OCR, MapLibre, SecureStore, permissions, and offline behavior; finish the final binary's privacy and age-rating review; and prepare the internal tester list. The publisher confirmation records the rights decision but is not an independent legal audit. No Expo Launch session or TestFlight build is recorded.
 
 ## 8. Replit build and internal TestFlight sequence
 
