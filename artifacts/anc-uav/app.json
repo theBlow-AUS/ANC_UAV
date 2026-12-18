@@ -11,7 +11,7 @@
       "supportsTablet": true,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "ANC UAV uses location when you request measurements, nearby references or local weather. Weather sends a rounded position directly to Open-Meteo with your consent.",
-        "NSFaceIDUsageDescription": "ANC UAV uses device authentication to protect account entries in the local secure vault."
+        "NSFaceIDUsageDescription": "ANC UAV uses Face ID to protect your optional OpenAIP API key stored on this device."
       }
     },
     "android": {
@@ -42,7 +42,7 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "ANC UAV uses Face ID to protect account entries in the local secure vault."
+          "faceIDPermission": "ANC UAV uses Face ID to protect your optional OpenAIP API key stored on this device."
         }
       ],
       [
