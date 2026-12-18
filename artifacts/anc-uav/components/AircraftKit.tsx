@@ -5,6 +5,7 @@ import { ActionButton, Badge, Callout, DISPLAY, Panel, TextField } from '@/compo
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { aircraftColumns, aircraftRows, formatMetres, MAX_AIRCRAFT, NAME_MAX, newAircraftId, SOURCE_MAX, validateDraft, type Aircraft, type AircraftDraft } from '@/lib/aircraft';
+import { fittedInlineFontSize } from '@/lib/metric-font';
 
 const GAP = 10;
 
@@ -35,18 +36,24 @@ export function AircraftTiles({ aircraft, onOpenSettings }: { aircraft: Aircraft
         rows.map((n, r) => {
           const items = aircraft.slice(start, start + n);
           start += n;
+          const tileWidth = (width - GAP * (items.length - 1)) / items.length;
           return (
             <View key={r} style={{ flexDirection: 'row', gap: GAP, marginBottom: GAP }}>
-              {items.map((a) => (
-                <View key={a.id} accessible accessibilityLabel={`${a.name}, ${formatMetres(a.distanceM)} metres, operator-configured, unverified`}
-                  style={{ flex: 1, minWidth: 0, backgroundColor: c.card, borderLeftWidth: 8, borderLeftColor: c.signal, padding: 12, gap: 4 }}>
-                  <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>{a.name}</Text>
-                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.25} style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: big, lineHeight: Math.ceil(big * 1.3), paddingTop: 2, paddingRight: 6, includeFontPadding: true }}>
-                    {formatMetres(a.distanceM)}<Text style={{ fontSize: ui.fs(20) }}>{'\u00a0'}m</Text>
-                  </Text>
-                  {a.source ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '700' }}>{a.source}</Text> : null}
-                </View>
-              ))}
+              {items.map((a) => {
+                const value = formatMetres(a.distanceM);
+                const valueFontSize = fittedInlineFontSize(value, 'm', big, tileWidth - 38, ui.fs(20));
+                const unitFontSize = Math.max(ui.fs(14), Math.round(valueFontSize * ui.fs(20) / big));
+                return (
+                  <View key={a.id} accessible accessibilityLabel={`${a.name}, ${value} metres, operator-configured, unverified`}
+                    style={{ flex: 1, minWidth: 0, backgroundColor: c.card, borderLeftWidth: 8, borderLeftColor: c.signal, padding: 12, gap: 4 }}>
+                    <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>{a.name}</Text>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: valueFontSize, lineHeight: Math.ceil(valueFontSize * 1.3), paddingTop: 2, paddingRight: 6, includeFontPadding: true, minWidth: 0, flexShrink: 1 }}>
+                      {value}<Text style={{ fontSize: unitFontSize }}>{'\u00a0'}m</Text>
+                    </Text>
+                    {a.source ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '700' }}>{a.source}</Text> : null}
+                  </View>
+                );
+              })}
             </View>
           );
         })

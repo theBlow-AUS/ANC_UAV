@@ -3,9 +3,10 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { router } from 'expo-router';
-import { Children, type ComponentProps, type ReactNode } from 'react';
+import { Children, useState, type ComponentProps, type ReactNode } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fittedInlineFontSize } from '@/lib/metric-font';
 
 type Tone = 'warning' | 'muted' | 'good' | 'danger';
 export const DISPLAY = Platform.select({
@@ -88,12 +89,23 @@ export function Grid({ cols, gap = 10, children }: { cols: number; gap?: number;
 export function Tile({ label, value, unit, note, hot = false }: { label: string; value: string; unit?: string; note?: string; hot?: boolean }) {
   const c = useColors();
   const ui = useUi();
+  const [tileWidth, setTileWidth] = useState(0);
+  const baseFontSize = ui.fs(58);
+  const baseUnitFontSize = ui.fs(24);
+  const valueFontSize = fittedInlineFontSize(value, unit, baseFontSize, tileWidth - 34, baseUnitFontSize);
+  const unitFontSize = Math.max(ui.fs(14), Math.round(valueFontSize * baseUnitFontSize / baseFontSize));
   return (
-    <View style={[s.panel, { backgroundColor: c.card, borderLeftColor: hot ? c.signal : c.ink }]}>
+    <View
+      onLayout={(event) => {
+        const nextWidth = event.nativeEvent.layout.width;
+        setTileWidth((current) => current === nextWidth ? current : nextWidth);
+      }}
+      style={[s.panel, { backgroundColor: c.card, borderLeftColor: hot ? c.signal : c.ink }]}
+    >
       <Notch />
       <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{label}</Text>
-      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.3} style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(58), lineHeight: Math.ceil(ui.fs(58) * 1.3), paddingTop: 2, paddingRight: 6, textTransform: 'uppercase' }}>
-        {value}{unit ? <Text style={{ fontSize: ui.fs(24) }}> {unit}</Text> : null}
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: valueFontSize, lineHeight: Math.ceil(valueFontSize * 1.3), paddingTop: 2, paddingRight: 6, minWidth: 0, flexShrink: 1, textTransform: 'uppercase' }}>
+        {value}{unit ? <Text style={{ fontSize: unitFontSize }}> {unit}</Text> : null}
       </Text>
       {note ? <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700' }}>{note}</Text> : null}
     </View>

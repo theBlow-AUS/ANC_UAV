@@ -13,6 +13,8 @@ out-tsc
 .nuxt
 .output
 .vercel
+/artifacts/anc-uav/static-build/
+/artifacts/anc-uav/.metro-cache/
 
 # dependencies
 node_modules

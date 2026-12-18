@@ -17,6 +17,7 @@ Module._load = function(name, ...args) {
 };
 const A = require('../lib/aircraft.ts');
 const { createAircraftStore } = require('../lib/aircraft-store.ts');
+const { fittedInlineFontSize } = require('../lib/metric-font.ts');
 Module._load = originalLoad;
 
 function fakeKV(init = {}) {
@@ -148,4 +149,14 @@ test('narrow width and XL text reduce columns, never below 1', () => {
   assert.equal(cols(3, 0, false), 1);
   assert.equal(cols(0, 500, false), 0);
   assert.deepEqual(A.aircraftRows(5, 2), [2, 2, 1]);
+});
+
+test('inline metric values shrink to fit narrow cards instead of clipping', () => {
+  const threeDigits = fittedInlineFontSize('120', 'm', 58, 142, 24);
+  const fourDigits = fittedInlineFontSize('1500', 'm', 58, 142, 24);
+  const narrow = fittedInlineFontSize('1500', 'm', 58, 96, 24);
+  assert.ok(threeDigits > fourDigits);
+  assert.ok(fourDigits >= 40 && fourDigits < 58);
+  assert.ok(narrow < fourDigits && narrow >= 18);
+  assert.ok(fittedInlineFontSize('1500', 'm', 58, 0, 24) < 58);
 });
