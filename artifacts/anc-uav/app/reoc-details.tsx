@@ -180,6 +180,7 @@ export default function ReocDetailsScreen() {
                     <Badge>{approval.allows}</Badge>
                     {approval.revision ? <Badge>{`Revision ${approval.revision}`}</Badge> : null}
                     {approval.superseded ? <Badge tone="muted">SUPERSEDED</Badge> : null}
+                    {approval.needsReconfirmation ? <Badge tone="warning">RECONFIRM REQUIRED</Badge> : null}
                     {approval.confirmedByUser && !approval.superseded && (expiry.state === 'valid' || expiry.state === 'expiring-soon') ? (
                       <Badge tone="good">CONFIRMED ON FILE</Badge>
                     ) : expiry.state === 'unknown' ? (
@@ -223,6 +224,20 @@ export default function ReocDetailsScreen() {
                       })();
                     }}
                   />
+                  {approval.needsReconfirmation ? (
+                    <ActionButton
+                      label="Keep unconfirmed"
+                      icon="x-circle"
+                      secondary
+                      onPress={() => {
+                        void (async () => {
+                          setActionError(null);
+                          const res = await reocStore.confirmApproval(record.id, approval.id, false);
+                          if (!res.ok) setActionError(res.error);
+                        })();
+                      }}
+                    />
+                  ) : null}
                 </Panel>
               );
             })

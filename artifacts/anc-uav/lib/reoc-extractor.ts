@@ -17,6 +17,12 @@ import {
   type ReocRequirementGroup,
 } from './reoc-records';
 
+export type ReocRequirementSection = {
+  section: string;
+  count: number;
+  items: ReocRequirement[];
+};
+
 export type ReocExtractionResult = {
   operatingAgency: string;
   reocHolder: string;
@@ -25,6 +31,8 @@ export type ReocExtractionResult = {
   contacts: ReocContact[];
   approvals: ReocApproval[];
   requirements: ReocRequirement[];
+  totalRequirementsFound: number;
+  requirementsBySection: ReocRequirementSection[];
   disagreements: ReocDisagreement[];
   statedTotalPages: number | null;
   missingSectionsFromContents: ReocOperation[];
@@ -32,21 +40,27 @@ export type ReocExtractionResult = {
   warnings: string[];
 };
 
+// Ordered most-specific first so "Deputy Chief Remote Pilot" never matches "Chief Remote Pilot".
 const ROLE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
-  { label: 'Chief Executive Officer', regex: /\b(?:chief\s+executive\s+officer|ceo)\b/i },
-  { label: 'Chief Remote Pilot', regex: /\b(?:chief\s+remote\s+pilot|crp)\b/i },
-  { label: 'Maintenance Controller', regex: /\b(?:maintenance\s+controller|mc)\b/i },
-  { label: 'BVLOS Responsible Person', regex: /\bbvlos\s+responsible\s+person\b/i },
-  { label: 'EVLOS Responsible Person', regex: /\bevlos\s+responsible\s+person\b/i },
-  { label: 'Safety Manager', regex: /\bsafety\s+manager\b/i },
-  { label: 'Operations Manager', regex: /\boperations?\s+manager\b/i },
-  { label: 'Deputy Chief Remote Pilot', regex: /\bdeputy\s+chief\s+remote\s+pilot\b/i },
+  { label: 'Deputy Chief Remote Pilot', regex: /^(?:[-*•▪]\s*)?(?:deputy\s+chief\s+remote\s+pilot|dcrp)\b/i },
+  { label: 'Chief RePL Instructor', regex: /^(?:[-*•▪]\s*)?chief\s+(?:repl|remote\s+pilot\s+licence)\s+instructor\b/i },
+  { label: 'Chief Executive Officer', regex: /^(?:[-*•▪]\s*)?(?:chief\s+executive\s+officer|ceo)\b/i },
+  { label: 'Chief Remote Pilot', regex: /^(?:[-*•▪]\s*)?(?:chief\s+remote\s+pilot|crp)\b/i },
+  { label: 'Maintenance Controller', regex: /^(?:[-*•▪]\s*)?(?:maintenance\s+controller|mc)\b/i },
+  { label: 'BVLOS Responsible Person', regex: /^(?:[-*•▪]\s*)?bvlos\s+responsible\s+person\b/i },
+  { label: 'EVLOS Responsible Person', regex: /^(?:[-*•▪]\s*)?evlos\s+responsible\s+person\b/i },
+  { label: 'Safety Manager', regex: /^(?:[-*•▪]\s*)?safety\s+manager\b/i },
+  { label: 'Operations Manager', regex: /^(?:[-*•▪]\s*)?operations?\s+manager\b/i },
 ];
 
 const PHONE_REGEX = /(?:\+?\d[\d\s()-]{6,18}\d|\b1[38]00[\s-]?\d{3}[\s-]?\d{3}\b|\b13[\s-]?\d{2}[\s-]?\d{2}\b|\b000\b)/g;
 const EMAIL_REGEX = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const ARN_REGEX = /\b(?:ARN\s*[:#-]?\s*)?(\d{6,8})\b/i;
+const PERSON_DATE_REGEX = /\b(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/;
 const INCOMPLETE_ENDING = /\b(?:unless|and|or|because|when|if|to|with|of|from|within|between|at|by|in|for|on|as|until|before|after|that|which|who|must|shall|will|is|are|such\s+as|the\s+following)\s*[,;:]?$/i;
+const MONTH_NAME_START = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i;
+const CONTACT_JUNK_LABEL = /\b(?:likely|unlikely|rare|almost\s+certain|consequence|likelihood|insignificant|minor|moderate|major|catastrophic|risk\s+matrix|job\s+(?:no\.?|number|#)?|dji|matrice|mavic|phantom|skydio|autel|wingtra)\b/i;
+const CONTACT_ROLE_HINT = /\b(?:contact|notify|call|phone|telephone|mobile|reporting|duty\s+officer|operations?\s+(?:centre|center|desk|manager)|air\s+desk|chief|remote\s+pilot|instructor|controller|manager|officer|coordinator|supervisor|director|ceo|safety|maintenance|emergency|incident|hotline|support|service|desk|centre|center|office|tower|atc|casa|atsb|police|ses|fire|ambulance)\b/i;
 
 function isAustralianPhoneNumber(value: string): boolean {
   const digits = value.replace(/\D/g, '');
@@ -82,11 +96,32 @@ function isSectionHeading(line: string): boolean {
   );
 }
 
-function isCompleteRequirement(text: string): boolean {
-  return text.length >= 30 && !INCOMPLETE_ENDING.test(text);
+function isPageFooterLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (/^(?:page\s+\d+(?:\s+of\s+\d+)?|\d+\s+of\s+\d+|-\s*\d+\s*-|\d{1,3})$/i.test(trimmed)) return true;
+  if (/\bpage\s+\d+\s+of\s+\d+\b/i.test(trimmed) && trimmed.length <= 120) return true;
+  if (/^(?:uncontrolled\s+when\s+printed|authorised\s+version|federal\s+register\s+of\s+legislation|civil\s+aviation\s+safety\s+authority)\b/i.test(trimmed)) {
+    return true;
+  }
+  if (/^CASA\.[A-Z0-9.-]+\s*[·|—–-]\s*(?:page\s+\d+|rev(?:ision)?)/i.test(trimmed)) return true;
+  return false;
 }
 
-function extractRequirements(index: ManualAnalysisIndex): ReocRequirement[] {
+function isCompleteRequirement(text: string): boolean {
+  if (text.length < 30 || INCOMPLETE_ENDING.test(text)) return false;
+  const body = text.replace(/^(?:\d+(?:\.\d+)*[.)]?|[-*•▪]|\([a-z0-9]{1,3}\))\s+/i, '').trim();
+  if (!body || body.length < 24) return false;
+  if (/^[a-z]/.test(body)) return false;
+  if (/^(?:and|or|but|unless|because|which|that|who|where|when)\b/i.test(body)) return false;
+  return true;
+}
+
+function extractRequirements(index: ManualAnalysisIndex): {
+  requirements: ReocRequirement[];
+  totalRequirementsFound: number;
+  requirementsBySection: ReocRequirementSection[];
+} {
   const requirements: ReocRequirement[] = [];
   let section = '';
   let current: { text: string; page: number | null; section: string } | null = null;
@@ -95,7 +130,7 @@ function extractRequirements(index: ManualAnalysisIndex): ReocRequirement[] {
     if (!current) return;
     const text = current.text.replace(/\s+/g, ' ').trim();
     const hasRequirementLanguage = /\b(?:must|shall|required|prohibited|only\s+permitted|not\s+operate|maintain|do\s+not|ensure|land|notify|report)\b/i.test(text);
-    if (isCompleteRequirement(text) && hasRequirementLanguage && requirements.length < 120) {
+    if (isCompleteRequirement(text) && hasRequirementLanguage) {
       const requirementSection = current.section || 'Unsorted';
       const operation = detectOperationInText(requirementSection) ?? detectOperationInText(text) ?? 'Unsorted';
       const figures = Array.from(
@@ -121,7 +156,11 @@ function extractRequirements(index: ManualAnalysisIndex): ReocRequirement[] {
   for (const page of index.pages) {
     for (const rawLine of normalizeTextLines(page.text)) {
       const line = rawLine.trim();
-      if (/^(?:table of contents|contents)$/i.test(line) || /(?:\.{3,}|(?:\.\s){3,})\s*\d{1,4}\s*$/.test(line)) {
+      if (
+        /^(?:table of contents|contents)$/i.test(line) ||
+        /(?:\.{3,}|(?:\.\s){3,})\s*\d{1,4}\s*$/.test(line) ||
+        isPageFooterLine(line)
+      ) {
         continue;
       }
       if (isSectionHeading(line)) {
@@ -130,34 +169,66 @@ function extractRequirements(index: ManualAnalysisIndex): ReocRequirement[] {
         continue;
       }
       const isNumberedItem = /^(?:\d+(?:\.\d+)*[.)]|[-*•▪])\s+/.test(line);
-      const hasRequirementLanguage = /\b(?:must|shall|required|prohibited|only\s+permitted|not\s+operate|maintain|do\s+not|ensure|land|notify|report)\b/i.test(line);
-      const startsNewRequirement = isNumberedItem || (hasRequirementLanguage && current && !INCOMPLETE_ENDING.test(current.text));
-      if (startsNewRequirement) flush();
-
-      if (!current) {
-        if (!hasRequirementLanguage) continue;
+      const isSubItem = /^\([a-z0-9]{1,3}\)\s+/i.test(line);
+      if (isNumberedItem) {
+        flush();
         current = { text: line, page: page.pageNumber, section };
+        if (/[.!?]["')\]]?$/.test(line) && !INCOMPLETE_ENDING.test(line)) flush();
         continue;
       }
-
-      // OCR/native PDF extraction can wrap one rule across line or page boundaries.
-      // Join only while the preceding text is syntactically unfinished.
-      if (INCOMPLETE_ENDING.test(current.text) || /^[a-z]/.test(line) || /^(?:and|or|unless|provided|subject\s+to|except)\b/i.test(line)) {
-        current.text = `${current.text} ${line.replace(/^(?:[-*•▪]|\d+(?:\.\d+)*[.)])\s+/, '')}`;
-      } else {
+      if (isSubItem && current) {
+        current.text = `${current.text} ${line}`;
+        continue;
+      }
+      if (!current) {
+        current = { text: line, page: page.pageNumber, section };
+        if (/[.!?]["')\]]?$/.test(line) && !INCOMPLETE_ENDING.test(line)) flush();
+        continue;
+      }
+      if (/[.!?]["')\]]?$/.test(current.text) && !INCOMPLETE_ENDING.test(current.text)) {
         flush();
-        if (hasRequirementLanguage) current = { text: line, page: page.pageNumber, section };
+        current = { text: line, page: page.pageNumber, section };
+        if (/[.!?]["')\]]?$/.test(line) && !INCOMPLETE_ENDING.test(line)) flush();
+      } else {
+        current.text = `${current.text} ${line}`;
+        if (/[.!?]["')\]]?$/.test(line) && !INCOMPLETE_ENDING.test(current.text)) flush();
       }
     }
   }
   flush();
-  return requirements;
+
+  const sectionMap = new Map<string, ReocRequirement[]>();
+  for (const req of requirements) {
+    const key = req.heading || 'Unsorted';
+    const list = sectionMap.get(key) ?? [];
+    list.push(req);
+    sectionMap.set(key, list);
+  }
+  const requirementsBySection: ReocRequirementSection[] = Array.from(sectionMap.entries()).map(
+    ([sec, items]) => ({ section: sec, count: items.length, items }),
+  );
+
+  return {
+    requirements,
+    totalRequirementsFound: requirements.length,
+    requirementsBySection,
+  };
 }
 
 function extractRevision(text: string): string {
   const match = text.match(/\bRevision(?:\s+(?:Number|No\.?))?\s*[:#.-]?\s*([A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)/i);
   const candidate = match?.[1]?.trim() ?? '';
   return /^(?:number|no\.?)$/i.test(candidate) ? '' : candidate;
+}
+
+function cleanInstrumentHolder(raw: string): string {
+  return raw
+    .replace(/^[\s:–-]+/, '')
+    .replace(/^means\b[\s:–-]*/i, '')
+    .replace(/[,;(]?\s*\b(?:aviation\s+reference\s+number|arn)\b\s*[:#.-]?\s*\d{6,8}\)?/gi, '')
+    .replace(/[\s,.;:–-]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function extractScheduleConditions(lines: string[]): string[] {
@@ -167,22 +238,33 @@ function extractScheduleConditions(lines: string[]): string[] {
   let current = '';
   const flush = () => {
     const value = current.replace(/\s+/g, ' ').trim();
-    if (value.length >= 16 && conditions.length < 60) conditions.push(value.slice(0, 600));
+    if (value.length >= 16 && conditions.length < 60) conditions.push(value.slice(0, 1500));
     current = '';
   };
   for (const line of lines.slice(start + 1)) {
-    if (/^(?:Schedule\s+\d+|Definitions|Approved\s+(?:RPA|aircraft)|End\s+of\s+(?:instrument|schedule))\b/i.test(line)) {
+    if (isPageFooterLine(line)) continue;
+    if (/^(?:Schedule\s+[2-9]|Definitions|Approved\s+(?:RPA|aircraft)|End\s+of\s+(?:instrument|schedule)|Delegate\s+of\s+CASA|Signed\b)\b/i.test(line)) {
       flush();
       break;
     }
-    const numbered = line.match(/^(\d{1,2}(?:\.\d+)*[.)])\s+(.+)$/);
-    if (numbered) {
+    const punctNumbered = line.match(/^(\d{1,2}(?:\.\d+)*[.)])\s+(.+)$/);
+    const bareNumbered = !punctNumbered ? line.match(/^(\d{1,2}(?:\.\d+)*)\s+([A-Z].+)$/) : null;
+    const isBareCondition =
+      bareNumbered !== null &&
+      !MONTH_NAME_START.test(bareNumbered[2]) &&
+      bareNumbered[2].split(/\s+/).length >= 3;
+    const isSubItem = /^\([a-z]{1,3}\)\s+/i.test(line) || /^\([ivxlcdm]+\)\s+/i.test(line) || /^[a-z]\)\s+/.test(line);
+
+    if (punctNumbered) {
       flush();
-      current = `${numbered[1]} ${numbered[2]}`;
+      current = `${punctNumbered[1]} ${punctNumbered[2]}`;
+    } else if (isBareCondition && bareNumbered) {
+      flush();
+      current = `${bareNumbered[1]} ${bareNumbered[2]}`;
+    } else if (isSubItem && current) {
+      current += ` ${line}`;
     } else if (current && !isSectionHeading(line)) {
       current += ` ${line}`;
-    } else if (current) {
-      flush();
     }
   }
   flush();
@@ -222,26 +304,48 @@ function normalizeTextLines(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Joins wrapped personnel-role labels that span adjacent lines into one scannable line. */
+/** Joins wrapped personnel-role labels (including 2-line labels followed by a name row) into one scannable line. */
 function joinWrappedRoleLines(lines: string[]): string[] {
-  const joined: string[] = [];
+  const pass1: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const current = lines[i];
     const next = lines[i + 1];
     if (
       next &&
-      /\b(?:bvlos\s+responsible|evlos\s+responsible|chief\s+remote|chief\s+executive|maintenance|deputy\s+chief|operations|safety)$/i.test(
+      /\b(?:deputy\s+chief\s+remote|deputy\s+chief|bvlos\s+responsible|evlos\s+responsible|chief\s+repl|chief\s+remote\s+pilot\s+licence|chief\s+remote|chief\s+executive|maintenance|operations?|safety)$/i.test(
         current,
       ) &&
-      /^(?:person|pilot|officer|controller|manager)\b/i.test(next)
+      /^(?:remote\s+pilot|person|pilot|officer|controller|manager|instructor)\b/i.test(next)
     ) {
-      joined.push(`${current} ${next}`);
+      pass1.push(`${current} ${next}`);
       i += 1;
     } else {
-      joined.push(current);
+      pass1.push(current);
     }
   }
-  return joined;
+
+  const pass2: string[] = [];
+  for (let i = 0; i < pass1.length; i += 1) {
+    const current = pass1[i];
+    const next = pass1[i + 1];
+    const matchedRole = ROLE_PATTERNS.find((role) => role.regex.test(current));
+    const afterRole = matchedRole
+      ? current.replace(matchedRole.regex, '').replace(/^[\s:|–-]+/, '').trim()
+      : null;
+    if (
+      matchedRole &&
+      afterRole === '' &&
+      next &&
+      !isSectionHeading(next) &&
+      !ROLE_PATTERNS.some((role) => role.regex.test(next))
+    ) {
+      pass2.push(`${current} ${next}`);
+      i += 1;
+    } else {
+      pass2.push(current);
+    }
+  }
+  return pass2;
 }
 
 function detectOperationInText(text: string): ReocOperation | null {
@@ -357,7 +461,7 @@ export function extractCasaInstrument(index: ManualAnalysisIndex): ReocApproval[
       id: `approval-${approvalIdSource.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       instrumentNumber,
       revision: revMatch,
-      holder: holderMatch ? holderMatch[1].trim() : index.metadata.operatorName,
+      holder: holderMatch ? cleanInstrumentHolder(holderMatch[1]) || index.metadata.operatorName : index.metadata.operatorName,
       arn: arnMatch ? arnMatch[1].trim() : '',
       allows,
       area: areaMatch ? areaMatch[1].trim() : `${index.metadata.country} · ${index.metadata.region}`,
@@ -503,21 +607,32 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
         }
       }
 
-      // Key personnel rows (including wrapped labels joined above)
+      // Key personnel rows (including wrapped labels joined above and single-spaced columns)
       for (const role of ROLE_PATTERNS) {
         if (!role.regex.test(line)) continue;
         const afterRole = line.replace(role.regex, '').replace(/^[\s:|–-]+/, '').trim();
-        const personArn = afterRole.match(ARN_REGEX)?.[1] ?? '';
         const personEmail = afterRole.match(EMAIL_REGEX)?.[0] ?? '';
         const phones = Array.from(afterRole.matchAll(PHONE_REGEX), (m) => m[0].trim()).filter(
           (p) => !isEmergencyDialString(p) && isAustralianPhoneNumber(p),
         );
-        const dateApproved =
-          afterRole.match(/\b(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/)?.[1] ?? '';
+        const withoutPhones = phones.reduce((acc, phone) => acc.replace(phone, ' '), afterRole);
+        const personArn = withoutPhones.match(ARN_REGEX)?.[1] ?? '';
+        const matchedDate = afterRole.match(PERSON_DATE_REGEX)?.[1] ?? '';
+        const hasNaDate = /\bN\/A\b/i.test(afterRole);
+        const dateApproved = matchedDate || (hasNaDate ? 'N/A' : '');
+        const cutMarkers = [
+          afterRole.search(/\s{2,}|\t|\|/),
+          afterRole.search(/\b(?:ARN|Email|Phone|Mobile|Date|Approved|N\/A)\b/i),
+          personEmail ? afterRole.indexOf(personEmail) : -1,
+          phones[0] ? afterRole.indexOf(phones[0]) : -1,
+          matchedDate ? afterRole.indexOf(matchedDate) : -1,
+          personArn ? afterRole.search(new RegExp(`\\b${personArn}\\b`)) : -1,
+        ].filter((idx) => idx >= 0);
+        const firstCut = cutMarkers.length ? Math.min(...cutMarkers) : afterRole.length;
         const namePart = afterRole
-          .split(/\s{2,}|\t|\||ARN\b|Email\b|Phone\b|Mobile\b|Date\b|Approved\b/i)[0]
-          ?.replace(/\b\d{6,8}\b/, '')
-          .trim() ?? '';
+          .slice(0, firstCut)
+          .replace(/^[\s:|–-]+|[\s:|–-]+$/g, '')
+          .trim();
         const hasPersonEvidence = Boolean(personArn || personEmail || phones.length || dateApproved);
         if (isPlausiblePersonName(namePart) && (inPersonnelSection || hasPersonEvidence)) {
           seq += 1;
@@ -539,16 +654,22 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
         break;
       }
 
-      // Contact extraction (tables or role + phone, plus named roles with no number!)
-      // Skip metadata lines (ABN/ACN/ARN/dates) so those numbers are never treated as phone contacts.
-      const isMetadataIdLine = /\b(?:abn|acn|arn|aviation\s+reference\s+number|expiry|effective\s+date)\b/i.test(line);
-      const rawPhones = isMetadataIdLine
+      // Contact extraction (tables or role + name + phone, plus named roles with no number)
+      // Strip ABN/ACN/ARN and job/reference/page numeric tokens so they are never treated as phones.
+      const phoneScanLine = line
+        .replace(/\b(?:abn|acn)\s*[:|\t#-]*\s*[\d\s]{9,18}\b/gi, ' ')
+        .replace(/\b(?:aviation\s+reference\s+number|arn)\s*[:|\t#-]*\s*\d{6,8}\b/gi, ' ')
+        .replace(/\b(?:job|ref(?:erence)?|order|ticket|doc(?:ument)?|page)\s*(?:no\.?|number|#)?\s*[:#-]?\s*\d{4,10}\b/gi, ' ');
+      const isPureMetadataLine =
+        /\b(?:abn|acn|expiry(?:\s+date)?|effective\s+date)\b/i.test(line) &&
+        !/\b(?:phone|mobile|tel|call|contact)\b/i.test(line);
+      const rawPhones = isPureMetadataLine
         ? []
-        : Array.from(line.matchAll(PHONE_REGEX), (m) => m[0].trim()).filter(
+        : Array.from(phoneScanLine.matchAll(PHONE_REGEX), (m) => m[0].trim()).filter(
             (token) =>
               !/^\d{4}-\d{2}-\d{2}$/.test(token) &&
               !/^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/.test(token) &&
-              isAustralianPhoneNumber(token),
+              (isEmergencyDialString(token) || isAustralianPhoneNumber(token)),
           );
       const nonEmergencyPhones = rawPhones.filter((p) => {
         if (isEmergencyDialString(p)) {
@@ -559,14 +680,23 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
       });
 
       const isAtsb = /\bATSB\b|1800\s*011\s*034/i.test(line);
-      const hasContactContext =
-        /\b(?:contact|notify|call|phone|telephone|mobile|reporting|duty\s+officer|operations?\s+(?:centre|desk)|air\s+desk|chief\s+remote\s+pilot|hotline)\b/i.test(line);
-      if (nonEmergencyPhones.length > 0 && line.length <= 220 && hasContactContext) {
+      if (nonEmergencyPhones.length > 0 && line.length <= 220) {
         const roleLabel = line
           .split(nonEmergencyPhones[0])[0]
+          .replace(/\b(?:arn|phone|mobile|tel(?:ephone)?)\s*[:#-]?\s*\d{0,8}\s*$/i, '')
           .replace(/[:|\t–-]+$/, '')
           .trim();
-        if (roleLabel && /[A-Za-z]{2,}/.test(roleLabel)) {
+        const isJunkLabel =
+          !roleLabel ||
+          CONTACT_JUNK_LABEL.test(roleLabel) ||
+          /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}$/i.test(roleLabel);
+        const hasValidContactLabel =
+          !isJunkLabel &&
+          /[A-Za-z]{2,}/.test(roleLabel) &&
+          (CONTACT_ROLE_HINT.test(line) ||
+            ROLE_PATTERNS.some((role) => role.regex.test(roleLabel)) ||
+            isPlausiblePersonName(roleLabel));
+        if (hasValidContactLabel) {
           seq += 1;
           contacts.push({
             id: makeId('contact', seq),
@@ -613,7 +743,13 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
     }
   }
 
-  requirements.push(...extractRequirements(index));
+  const extractedRequirements = extractRequirements(index);
+  requirements.push(...extractedRequirements.requirements);
+  if (extractedRequirements.totalRequirementsFound > 120) {
+    warnings.push(
+      `Found ${extractedRequirements.totalRequirementsFound} requirements across ${extractedRequirements.requirementsBySection.length} section(s). Review them section by section.`,
+    );
+  }
   // Trading name disagreement across pages
   if (tradingNamesFound.length > 1) {
     seq += 1;
@@ -642,6 +778,8 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
     contacts,
     approvals,
     requirements,
+    totalRequirementsFound: extractedRequirements.totalRequirementsFound,
+    requirementsBySection: extractedRequirements.requirementsBySection,
     disagreements,
     statedTotalPages,
     missingSectionsFromContents,
@@ -783,6 +921,7 @@ export function mergeReocRecords(
             ...a,
             confirmedByUser: prev.confirmedByUser || a.confirmedByUser,
             superseded: prev.superseded ?? a.superseded,
+            ...(prev.needsReconfirmation ? { needsReconfirmation: true } : {}),
           }
         : { ...a, confirmedByUser: false, superseded: false },
     );
@@ -809,7 +948,7 @@ export function mergeReocRecords(
   const requirements = [
     ...existing.requirements,
     ...incoming.requirements.filter((r) => !reqSet.has(`${r.operation}|${r.exactWording}`)),
-  ].slice(0, 200);
+  ].slice(0, 1000);
 
   const docMap = new Map(existing.documents.map((d) => [d.documentId, d]));
   for (const d of incoming.documents) docMap.set(d.documentId, d);
@@ -919,6 +1058,102 @@ function blankIdentity(sourceDocument: string, sourcePage: number | null): ReocI
   };
 }
 
+export type ReocReviewGroupProgress = {
+  included: number;
+  skipped: number;
+  notReviewed: number;
+  total: number;
+};
+
+export type ReocReviewProgress = {
+  identity: ReocReviewGroupProgress;
+  keyPeople: ReocReviewGroupProgress;
+  contacts: ReocReviewGroupProgress;
+  approvals: ReocReviewGroupProgress;
+  listedApprovals: ReocReviewGroupProgress;
+  requirements: ReocReviewGroupProgress;
+  disagreements: ReocReviewGroupProgress;
+  totalIncluded: number;
+  totalSkipped: number;
+  totalNotReviewed: number;
+  totalDecided: number;
+};
+
+function countMapProgress(ids: string[], map: Record<string, ReocReviewDecision>): ReocReviewGroupProgress {
+  let included = 0;
+  let skipped = 0;
+  for (const id of ids) {
+    if (map[id] === 'include') included += 1;
+    else if (map[id] === 'skip') skipped += 1;
+  }
+  return {
+    included,
+    skipped,
+    notReviewed: ids.length - included - skipped,
+    total: ids.length,
+  };
+}
+
+export function summarizeReocReviewProgress(
+  extraction: ReocExtractionResult,
+  decisions: ReocReviewDecisions,
+): ReocReviewProgress {
+  const hasId = hasIdentitySuggestions(extraction);
+  const identity: ReocReviewGroupProgress = hasId
+    ? {
+        included: decisions.identity === 'include' ? 1 : 0,
+        skipped: decisions.identity === 'skip' ? 1 : 0,
+        notReviewed: decisions.identity ? 0 : 1,
+        total: 1,
+      }
+    : { included: 0, skipped: 0, notReviewed: 0, total: 0 };
+  const keyPeople = countMapProgress(extraction.keyPeople.map((i) => i.id), decisions.keyPeople);
+  const contacts = countMapProgress(extraction.contacts.map((i) => i.id), decisions.contacts);
+  const approvals = countMapProgress(extraction.approvals.map((i) => i.id), decisions.approvals);
+  const listedApprovals = countMapProgress(
+    extraction.listedApprovalsInManual,
+    decisions.listedApprovals as Record<string, ReocReviewDecision>,
+  );
+  const requirements = countMapProgress(extraction.requirements.map((i) => i.id), decisions.requirements);
+  const disagreements = countMapProgress(extraction.disagreements.map((i) => i.id), decisions.disagreements);
+  const all = [identity, keyPeople, contacts, approvals, listedApprovals, requirements, disagreements];
+  const totalIncluded = all.reduce((sum, g) => sum + g.included, 0);
+  const totalSkipped = all.reduce((sum, g) => sum + g.skipped, 0);
+  const totalNotReviewed = all.reduce((sum, g) => sum + g.notReviewed, 0);
+  return {
+    identity,
+    keyPeople,
+    contacts,
+    approvals,
+    listedApprovals,
+    requirements,
+    disagreements,
+    totalIncluded,
+    totalSkipped,
+    totalNotReviewed,
+    totalDecided: totalIncluded + totalSkipped,
+  };
+}
+
+export function skipAllInSection(
+  decisions: ReocReviewDecisions,
+  group: 'keyPeople' | 'contacts' | 'approvals' | 'requirements' | 'disagreements' | 'listedApprovals',
+  itemIds: string[],
+): ReocReviewDecisions {
+  if (group === 'listedApprovals') {
+    const nextListed = { ...decisions.listedApprovals };
+    for (const op of itemIds) {
+      nextListed[op as ReocOperation] = 'skip';
+    }
+    return { ...decisions, listedApprovals: nextListed };
+  }
+  const nextGroup = { ...decisions[group] };
+  for (const id of itemIds) {
+    nextGroup[id] = 'skip';
+  }
+  return { ...decisions, [group]: nextGroup };
+}
+
 export function buildReocRecordFromExtraction(input: {
   linkedReocLabel: string;
   index: ManualAnalysisIndex;
@@ -926,10 +1161,8 @@ export function buildReocRecordFromExtraction(input: {
   decisions: ReocReviewDecisions;
   now?: Date;
 }): ReocRecord {
-  const unreviewed = getUnreviewedReocItems(input.extraction, input.decisions);
-  if (unreviewed.length) {
-    throw new Error(`Review or skip every extracted ${unreviewed.join(', ')} item before saving.`);
-  }
+  // Partial saves are allowed: only items explicitly marked "include" are saved.
+  // Items left as "Not reviewed" (undefined) or "skip" remain unsaved.
   const now = input.now ?? new Date();
   const extraction = input.extraction;
   const acceptedIdentity = input.decisions.identity === 'include';

@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import {
   REOC_RECORDS_KEY,
   emptyReocRecordsDoc,
+  hasPendingReconfirmations,
   normaliseReocLabel,
   readReocRecords,
   type ReocRecord,
@@ -68,7 +69,7 @@ export function createReocStore(storage: KV) {
         doc,
         hydrated: true,
         readBlocked: false,
-        reconfirmationRequired: resetLegacyConfirmations,
+        reconfirmationRequired: hasPendingReconfirmations(doc),
         error: null,
       };
     } catch {
@@ -105,7 +106,7 @@ export function createReocStore(storage: KV) {
           doc: validated,
           hydrated: true,
           readBlocked: false,
-          reconfirmationRequired: false,
+          reconfirmationRequired: hasPendingReconfirmations(validated),
           error: null,
         };
         emit();
@@ -173,6 +174,7 @@ export function createReocStore(storage: KV) {
         const approval = record.approvals.find((a) => a.id === approvalId);
         if (!approval) return 'That approval entry no longer exists.';
         approval.confirmedByUser = confirmed;
+        approval.needsReconfirmation = false;
         record.updatedAt = new Date().toISOString();
         return { doc, recordId };
       }),

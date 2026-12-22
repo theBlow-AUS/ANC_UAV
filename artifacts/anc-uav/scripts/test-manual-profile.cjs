@@ -41,7 +41,13 @@ const {
   getUnreviewedReocItems,
   mergeKeyPeopleHistory,
   mergeReocRecords,
+  skipAllInSection,
+  summarizeReocReviewProgress,
 } = require('../lib/reoc-extractor.ts');
+const {
+  createReocReviewDraftStore,
+  emptyReocReviewDecisions,
+} = require('../lib/reoc-review-draft.ts');
 const {
   DOCX_VIEWER_NOTICE,
   loadLocalDocumentForViewing,
@@ -1038,25 +1044,19 @@ test('Phase 1 safety: ReOC extraction requires explicit Include/Skip per item an
   assert.equal(extraction.approvals[0].revision, '3');
   assert.deepEqual(extraction.approvals[0].approvedAircraft, ['DJI Mavic 3 Enterprise multirotor']);
 
-  // Empty decisions must be rejected
-  const emptyDecisions = {
-    keyPeople: {},
-    contacts: {},
-    approvals: {},
-    requirements: {},
-    disagreements: {},
-    listedApprovals: {},
-  };
+  // Empty decisions leave every item Not reviewed and unsaved (never silently saved)
+  const emptyDecisions = emptyReocReviewDecisions();
   assert.ok(getUnreviewedReocItems(extraction, emptyDecisions).length > 0);
-  assert.throws(
-    () => buildReocRecordFromExtraction({
-      linkedReocLabel: 'Example Rotor Services',
-      index,
-      extraction,
-      decisions: emptyDecisions,
-    }),
-    /Review or skip/i,
-  );
+  const unsavedPartial = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index,
+    extraction,
+    decisions: emptyDecisions,
+  });
+  assert.equal(unsavedPartial.keyPeople.length, 0);
+  assert.equal(unsavedPartial.contacts.length, 0);
+  assert.equal(unsavedPartial.approvals.length, 0);
+  assert.equal(unsavedPartial.requirements.length, 0);
 
   // Explicit skip of people/contacts while including approval saves only the included items
   const selectiveDecisions = {
@@ -1155,6 +1155,325 @@ test('Phase 1 document viewing: DOCX renders headings, lists, and tables locally
     ),
     /local browser files/i,
   );
+});
+
+test('Phase 1b.1: key personnel tables parse single-spaced rows, 2-line wrapped Deputy labels, Chief RePL Instructor, and CEO with N/A date', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 5,
+      method: 'embedded-text',
+      text: [
+        'KEY PERSONNEL',
+        'Chief Remote Pilot Alex Example 0000001 03/06/2025',
+        'Deputy Chief Remote',
+        'Pilot',
+        'Sam Sample 0000002 01/07/2025',
+        'Chief RePL Instructor Taylor Sample 0000003 15/08/2025',
+        'CEO Jordan Example 0000004 N/A',
+        'Chief Remote Pilot The',
+        'Chief Remote Pilot must ensure all crew hold current qualifications.',
+        'PERSONNEL HEADING',
+      ].join('\n'),
+    },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  assert.equal(extraction.keyPeople.length, 4);
+
+  const crp = extraction.keyPeople.find((p) => p.position === 'Chief Remote Pilot');
+  assert.ok(crp);
+  assert.equal(crp.name, 'Alex Example');
+  assert.equal(crp.arn, '0000001');
+  assert.equal(crp.dateApproved, '03/06/2025');
+
+  const dcrp = extraction.keyPeople.find((p) => p.position === 'Deputy Chief Remote Pilot');
+  assert.ok(dcrp, 'Deputy Chief Remote Pilot must be filed under Deputy, never as Chief');
+  assert.equal(dcrp.name, 'Sam Sample');
+  assert.equal(dcrp.arn, '0000002');
+  assert.equal(dcrp.dateApproved, '01/07/2025');
+  assert.equal(
+    extraction.keyPeople.filter((p) => p.position === 'Chief Remote Pilot').length,
+    1,
+    'Deputy must never be filed as Chief Remote Pilot',
+  );
+
+  const cri = extraction.keyPeople.find((p) => p.position === 'Chief RePL Instructor');
+  assert.ok(cri);
+  assert.equal(cri.name, 'Taylor Sample');
+  assert.equal(cri.arn, '0000003');
+  assert.equal(cri.dateApproved, '15/08/2025');
+
+  const ceo = extraction.keyPeople.find((p) => p.position === 'Chief Executive Officer');
+  assert.ok(ceo);
+  assert.equal(ceo.name, 'Jordan Example');
+  assert.equal(ceo.arn, '0000004');
+  assert.equal(ceo.dateApproved, 'N/A');
+});
+
+test('Phase 1b.2: contacts restore role + name + phone rows while still rejecting risk matrices, dates, job numbers, and aircraft models', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 6,
+      method: 'embedded-text',
+      text: [
+        'CONTACTS',
+        'Safety Manager Sam Sample 0400 000 002',
+        'Maintenance Controller Jordan Example 02 9000 0001',
+        'Chief Remote Pilot Alex Example ARN 0000001 0400 000 001',
+        'Likely   4   Rare   1   2023-08-15',
+        'August 2023   Job 134567   DJI Matrice 30T',
+        'DJI Matrice 30T   0400 000 009',
+        'Rare   0400 000 008',
+      ].join('\n'),
+    },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  assert.equal(extraction.contacts.length, 3);
+  assert.ok(extraction.contacts.some((c) => /Safety Manager Sam Sample/.test(c.nameOrRole) && c.number === '0400 000 002'));
+  assert.ok(extraction.contacts.some((c) => /Maintenance Controller Jordan Example/.test(c.nameOrRole) && c.number === '02 9000 0001'));
+  assert.ok(extraction.contacts.some((c) => /Chief Remote Pilot Alex Example/.test(c.nameOrRole) && c.number === '0400 000 001'));
+  assert.equal(extraction.contacts.some((c) => /Likely|Rare|August 2023|Job|Matrice/i.test(c.nameOrRole)), false);
+});
+
+test('Phase 1b.3: CASA Schedule 1 parses bare-numbered conditions with (a)/(b) sub-items across pages, ignores footers, and cleans holder', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0555',
+        'Revision Number: 2',
+        'Holder means Example Rotor Services Pty Ltd, ARN 0000001.',
+        'This instrument commences on 1 May 2026 and is repealed at the end of 30 April 2029.',
+        'Schedule 1 — Conditions',
+        '1 The operator must ensure that:',
+        '(a) visual line of sight is maintained by a trained observer; and',
+        'Page 1 of 2',
+      ].join('\n'),
+    },
+    {
+      pageNumber: 2,
+      method: 'embedded-text',
+      text: [
+        'CASA.EVLOS.0555 · Page 2 of 2',
+        '(b) continuous radio communications are maintained throughout the flight.',
+        '2 Operations must not exceed 120 m AGL unless approved in writing.',
+        'Uncontrolled when printed',
+      ].join('\n'),
+    },
+  ]);
+
+  const approvals = extractCasaInstrument(index);
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].holder, 'Example Rotor Services Pty Ltd', 'must strip "means" and ARN from holder');
+  assert.equal(approvals[0].arn, '0000001');
+  assert.equal(approvals[0].conditions.length, 2);
+  assert.match(approvals[0].conditions[0], /^1 The operator must ensure that:.*\(a\).*\(b\)/);
+  assert.doesNotMatch(approvals[0].conditions[0], /Page 1 of 2|Page 2 of 2/i);
+  assert.match(approvals[0].conditions[1], /^2 Operations must not exceed 120 m AGL/);
+  assert.doesNotMatch(approvals[0].conditions[1], /Uncontrolled when printed/i);
+});
+
+test('Phase 1b.4: aircraft table with units in header parses Example Mini 500 120 as 500 m from pilot and 120 m height', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 12,
+      method: 'embedded-text',
+      text: [
+        'OPERATING LIMITS',
+        'Make and Model Horizontal (from Pilot) (m) Vertical (AGL) (m)',
+        'Example Mini 500 120',
+        'Example Heavy 1000 120',
+      ].join('\n'),
+    },
+  ]);
+
+  const result = extractProfileCandidatesFromManual(index);
+  const vlos = result.drafts.find((d) => d.operationScope === 'VLOS');
+  assert.ok(vlos);
+  const mini = vlos.aircraftCandidates.find((a) => a.name === 'Example Mini');
+  assert.ok(mini, 'Example Mini row must be extracted from the table');
+  assert.equal(mini.distanceM, 500);
+  assert.equal(mini.referenceFrame, 'from-pilot');
+  assert.match(mini.distanceNote, /500 m from pilot/i);
+  assert.notEqual(mini.distanceNote, 'Distance not found');
+  assert.equal(vlos.limitSummaries.maxHeightM.suggestedValue, '120');
+});
+
+test('Phase 1b.5: requirements rebuild wrapped sentences, drop fragments, report total count > 120, and group by section', () => {
+  const section1Lines = ['BEFORE FLIGHT'];
+  for (let i = 1; i <= 50; i += 1) {
+    section1Lines.push(`${i}. The remote pilot must inspect battery pack ${i} and confirm`);
+    section1Lines.push(`voltage is within operator limits before launch.`);
+  }
+  const section2Lines = ['EVLOS OPERATIONS'];
+  for (let i = 1; i <= 45; i += 1) {
+    section2Lines.push(`${i}. The observer must maintain unobstructed view ${i} of the aircraft throughout the flight.`);
+  }
+  const section3Lines = ['EMERGENCY PROCEDURES'];
+  for (let i = 1; i <= 40; i += 1) {
+    section3Lines.push(`${i}. The crew must land immediately if control link ${i} is lost.`);
+  }
+  section3Lines.push('only when approved by the chief.');
+  section3Lines.push('99. The crew must not operate unless');
+
+  const index = makeIndex([
+    { pageNumber: 1, method: 'embedded-text', text: section1Lines.join('\n') },
+    { pageNumber: 2, method: 'embedded-text', text: section2Lines.join('\n') },
+    { pageNumber: 3, method: 'embedded-text', text: section3Lines.join('\n') },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  assert.equal(extraction.totalRequirementsFound, 135, 'must not silently stop at 120');
+  assert.equal(extraction.requirements.length, 135);
+  assert.equal(extraction.requirementsBySection.length, 3);
+  assert.equal(extraction.requirementsBySection[0].section, 'BEFORE FLIGHT');
+  assert.equal(extraction.requirementsBySection[0].count, 50);
+  assert.equal(extraction.requirementsBySection[1].section, 'EVLOS OPERATIONS');
+  assert.equal(extraction.requirementsBySection[1].count, 45);
+  assert.equal(extraction.requirementsBySection[2].section, 'EMERGENCY PROCEDURES');
+  assert.equal(extraction.requirementsBySection[2].count, 40);
+  assert.ok(
+    extraction.warnings.some((w) => /Found 135 requirements across 3 section/i.test(w)),
+    'must report how many requirements were found across sections',
+  );
+  assert.equal(
+    extraction.requirements.some((r) => /must not operate unless$/i.test(r.exactWording)),
+    false,
+    'incomplete fragment must be dropped',
+  );
+});
+
+test('Phase 1b.6: partial review saves finished groups without blocking on requirements, supports Skip all in this section without Include all, and persists across restart', async () => {
+  const index = makeIndex([
+    {
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'KEY PERSONNEL',
+        'Chief Remote Pilot Alex Example 0000001 03/06/2025',
+        'BEFORE FLIGHT',
+        '1. The remote pilot must inspect the aircraft before every flight.',
+        '2. The remote pilot must verify battery charge before launch.',
+        'EMERGENCY PROCEDURES',
+        '1. The crew must land immediately if the control link fails.',
+      ].join('\n'),
+    },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  let decisions = emptyReocReviewDecisions();
+  decisions = {
+    ...decisions,
+    keyPeople: { [extraction.keyPeople[0].id]: 'include' },
+  };
+
+  // Saving finished keyPeople group while requirements remain Not reviewed must succeed
+  const partialRecord = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index,
+    extraction,
+    decisions,
+  });
+  assert.equal(partialRecord.keyPeople.length, 1);
+  assert.equal(partialRecord.requirements.length, 0, 'Not reviewed requirements must remain unsaved');
+  const progress = summarizeReocReviewProgress(extraction, decisions);
+  assert.equal(progress.requirements.notReviewed, 3);
+
+  // Skip all in BEFORE FLIGHT section only skips that section
+  const beforeFlightIds = extraction.requirementsBySection
+    .find((s) => s.section === 'BEFORE FLIGHT')
+    .items.map((r) => r.id);
+  decisions = skipAllInSection(decisions, 'requirements', beforeFlightIds);
+  const afterSkip = summarizeReocReviewProgress(extraction, decisions);
+  assert.equal(afterSkip.requirements.skipped, 2);
+  assert.equal(afterSkip.requirements.notReviewed, 1);
+
+  // Decisions persist across leaving screen / app restart (new store instance over same KV)
+  const kv = new Map();
+  const storage = {
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  };
+  const draftStore1 = createReocReviewDraftStore(storage);
+  await draftStore1.saveDraft(index.documentId, { reocLabel: 'Example Rotor Services', decisions });
+  const draftStore2 = createReocReviewDraftStore(storage);
+  const restored = await draftStore2.loadDraft(index.documentId);
+  assert.ok(restored);
+  assert.equal(restored.reocLabel, 'Example Rotor Services');
+  assert.equal(restored.decisions.keyPeople[extraction.keyPeople[0].id], 'include');
+  assert.equal(restored.decisions.requirements[beforeFlightIds[0]], 'skip');
+
+  // UI has "Skip all in this section" and no "Include all" / "Accept all"
+  const reviewUi = fs.readFileSync(path.join(root, 'components/ManualReocReview.tsx'), 'utf8');
+  assert.match(reviewUi, /Skip all in this section/);
+  assert.doesNotMatch(reviewUi, /Include all|Accept all/i);
+});
+
+test('Phase 1b.7: reconfirm approvals notice persists across app restart and unrelated saves until all affected approvals are dealt with', async () => {
+  const kv = new Map();
+  const storage = {
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  };
+
+  const instIndex = makeIndex(
+    [{
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0888',
+        'Revision: 1',
+        'Holder: Example Rotor Services Pty Ltd',
+        'This instrument commences on 1 May 2026 and is repealed at the end of 30 April 2029.',
+      ].join('\n'),
+    }],
+    { manualTitle: 'Legacy EVLOS Instrument', manualVersion: '1', effectiveDateNote: '1 May 2026' },
+  );
+  const instExt = extractReocFromManual(instIndex);
+  const legacyRec = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: instIndex,
+    extraction: instExt,
+    decisions: includeAllDecisions(instExt),
+  });
+  legacyRec.approvals[0].confirmedByUser = true;
+  legacyRec.operationStatuses['EVLOS class 1'] = 'Approval on file';
+  kv.set(REOC_RECORDS_KEY, JSON.stringify({ version: 1, revision: 1, records: [legacyRec] }));
+
+  // First load migrates v1 -> v2 and marks approval as needsReconfirmation
+  const store1 = createReocStore(storage);
+  await store1.ready;
+  assert.equal(store1.get().reconfirmationRequired, true);
+  assert.equal(store1.get().doc.records[0].approvals[0].needsReconfirmation, true);
+
+  // App restart (brand new store instance) must KEEP reconfirmationRequired === true
+  const store2 = createReocStore(storage);
+  await store2.ready;
+  assert.equal(store2.get().reconfirmationRequired, true, 'notice must survive app restart');
+
+  // An unrelated save (relinking or saving another operator) must KEEP reconfirmationRequired === true
+  const otherIndex = makeIndex(
+    [{ pageNumber: 1, method: 'embedded-text', text: 'Chief Remote Pilot Alex Example 0000001 03/06/2025' }],
+    { manualTitle: 'Other Manual', manualVersion: '1', effectiveDateNote: '1 June 2026' },
+  );
+  const otherExt = extractReocFromManual(otherIndex);
+  await store2.saveRecord(
+    buildReocRecordFromExtraction({
+      linkedReocLabel: 'Other Operator',
+      index: otherIndex,
+      extraction: otherExt,
+      decisions: includeAllDecisions(otherExt),
+    }),
+  );
+  assert.equal(store2.get().reconfirmationRequired, true, 'notice must survive unrelated saves');
+
+  // Dealing with the affected approval (confirming or explicitly keeping unconfirmed) clears the notice
+  const targetRec = store2.get().doc.records.find((r) => r.linkedReocLabel === 'Example Rotor Services');
+  await store2.confirmApproval(targetRec.id, targetRec.approvals[0].id, true);
+  assert.equal(store2.get().reconfirmationRequired, false, 'notice clears once all affected approvals are dealt with');
+  assert.equal(store2.get().doc.records[0].approvals[0].needsReconfirmation, false);
 });
 
 test('private PDF profile extraction skips cleanly when private fixtures are absent', (t) => {

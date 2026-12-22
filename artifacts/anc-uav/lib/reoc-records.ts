@@ -115,6 +115,7 @@ const approvalSchema = z.object({
   approvedAircraft: z.array(shortText).max(40),
   confirmedByUser: z.boolean(),
   superseded: z.boolean().optional(),
+  needsReconfirmation: z.boolean().optional(),
   sourceDocument: shortText,
   sourcePage: pageRef,
   exactWording: longText,
@@ -170,7 +171,7 @@ export const reocRecordSchema = z.object({
   keyPeople: z.array(keyPersonSchema).max(60),
   contacts: z.array(contactSchema).max(80),
   approvals: z.array(approvalSchema).max(40),
-  requirements: z.array(requirementSchema).max(200),
+  requirements: z.array(requirementSchema).max(1000),
   operationStatuses: operationStatusesSchema,
   documents: z.array(sourceDocSchema).max(40),
   disagreements: z.array(disagreementSchema).max(40),
@@ -225,7 +226,13 @@ export function readReocRecords(raw: string): ReocRecordsDoc {
         ...value,
         approvals: value.approvals.map((approval) => {
           if (!approval || typeof approval !== 'object' || Array.isArray(approval)) return approval;
-          return { ...(approval as Record<string, unknown>), confirmedByUser: false };
+          const item = approval as Record<string, unknown>;
+          const wasConfirmed = item.confirmedByUser === true;
+          return {
+            ...item,
+            confirmedByUser: false,
+            ...(wasConfirmed ? { needsReconfirmation: true } : {}),
+          };
         }),
       };
     });
@@ -249,6 +256,13 @@ export function readReocRecords(raw: string): ReocRecordsDoc {
     return migrated;
   }
   return reocRecordsDocSchema.parse(parsed);
+}
+
+export function hasPendingReconfirmations(doc: ReocRecordsDoc | null): boolean {
+  if (!doc) return false;
+  return doc.records.some((record) =>
+    record.approvals.some((approval) => approval.needsReconfirmation === true),
+  );
 }
 
 export function findLinkedReocRecord(

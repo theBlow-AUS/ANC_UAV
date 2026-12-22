@@ -562,6 +562,89 @@ function makeMetaCandidate(
   };
 }
 
+type AircraftTableHeaderSpec = {
+  horizontalUnit: 'm' | 'ft' | 'km';
+  verticalUnit: 'm' | 'ft' | null;
+  referenceFrame: 'from-pilot' | 'from-home-point' | 'unspecified';
+};
+
+function parseHeaderUnit(segment: string): 'm' | 'ft' | 'km' {
+  if (/\(\s*ft\s*\)|\b(?:ft|feet)\b/i.test(segment)) return 'ft';
+  if (/\(\s*km\s*\)|\b(?:km|kilometres?|kilometers?)\b/i.test(segment)) return 'km';
+  return 'm';
+}
+
+function parseAircraftTableHeader(line: string): AircraftTableHeaderSpec | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 220) return null;
+  const hasAircraftCol = /\b(?:make\s+and\s+model|aircraft(?:\s+type|\s+model)?|rpa(?:\s+type|\s+model)?|uav(?:\s+type|\s+model)?|model)\b/i.test(trimmed);
+  const hasHorizontalCol = /\b(?:horizontal|distance|range|lateral)\b/i.test(trimmed);
+  if (!hasAircraftCol || !hasHorizontalCol) return null;
+  // Reject prose sentences
+  if (/[.!?]$/.test(trimmed) || /\b(?:must|shall|should|never|always|operate)\b/i.test(trimmed)) return null;
+
+  const verticalIdx = trimmed.search(/\b(?:vertical|height|agl|altitude)\b/i);
+  const horizontalSegment = verticalIdx >= 0 ? trimmed.slice(0, verticalIdx) : trimmed;
+  const verticalSegment = verticalIdx >= 0 ? trimmed.slice(verticalIdx) : '';
+
+  const horizontalUnit = parseHeaderUnit(horizontalSegment);
+  const verticalUnit = verticalSegment
+    ? (parseHeaderUnit(verticalSegment) === 'ft' ? 'ft' : 'm')
+    : null;
+  const referenceFrame: AircraftTableHeaderSpec['referenceFrame'] = /\bfrom\s+(?:the\s+)?pilot\b/i.test(trimmed)
+    ? 'from-pilot'
+    : /\bfrom\s+(?:the\s+)?home\s+point\b/i.test(trimmed)
+      ? 'from-home-point'
+      : 'unspecified';
+
+  return { horizontalUnit, verticalUnit, referenceFrame };
+}
+
+function parseAircraftTableDataRow(
+  line: string,
+  header: AircraftTableHeaderSpec,
+): { name: string; horizontal: RawQuantity; vertical: RawQuantity | null } | null {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.length > 180 || CONTENTS_DOT_LEADER.test(trimmed)) return null;
+  if (/[.!?]$/.test(trimmed)) return null;
+  if (isSkippedPassage(trimmed)) return null;
+
+  if (header.verticalUnit) {
+    const match = trimmed.match(
+      /^(.+?)(?:\s{2,}|\t|\s*\|\s*|\s+)(\d+(?:[.,]\d+)?)\s*(m|metres?|meters?|ft|feet|km)?(?:\s{2,}|\t|\s*\|\s*|\s+)(\d+(?:[.,]\d+)?)\s*(m|metres?|meters?|ft|feet)?$/i,
+    );
+    if (!match) return null;
+    const name = match[1].replace(/[:|\t–-]+$/, '').trim();
+    if (!name || name.length < 2 || !/[A-Za-z]{2,}/.test(name) || /^\d+$/.test(name)) return null;
+    const hVal = Number.parseFloat(match[2].replace(',', '.'));
+    const hUnit = (match[3] ? parseUnit(match[3]) : header.horizontalUnit) ?? header.horizontalUnit;
+    const vVal = Number.parseFloat(match[4].replace(',', '.'));
+    const vUnit = (match[5] ? parseUnit(match[5]) : header.verticalUnit) ?? header.verticalUnit;
+    if (!Number.isFinite(hVal) || hVal <= 0 || !Number.isFinite(vVal) || vVal <= 0) return null;
+    if (hUnit === 'nm' || vUnit === 'nm' || vUnit === 'km') return null;
+    return {
+      name,
+      horizontal: { value: hVal, unit: hUnit, rawText: `${match[2]} ${hUnit}`, index: 0 },
+      vertical: { value: vVal, unit: vUnit, rawText: `${match[4]} ${vUnit}`, index: 0 },
+    };
+  }
+
+  const match = trimmed.match(
+    /^(.+?)(?:\s{2,}|\t|\s*\|\s*|\s+)(\d+(?:[.,]\d+)?)\s*(m|metres?|meters?|ft|feet|km)?$/i,
+  );
+  if (!match) return null;
+  const name = match[1].replace(/[:|\t–-]+$/, '').trim();
+  if (!name || name.length < 2 || !/[A-Za-z]{2,}/.test(name) || /^\d+$/.test(name)) return null;
+  const hVal = Number.parseFloat(match[2].replace(',', '.'));
+  const hUnit = (match[3] ? parseUnit(match[3]) : header.horizontalUnit) ?? header.horizontalUnit;
+  if (!Number.isFinite(hVal) || hVal <= 0 || hUnit === 'nm') return null;
+  return {
+    name,
+    horizontal: { value: hVal, unit: hUnit, rawText: `${match[2]} ${hUnit}`, index: 0 },
+    vertical: null,
+  };
+}
+
 export function extractProfileCandidatesFromManual(
   index: ManualAnalysisIndex,
 ): ManualProfileExtractionResult {
@@ -596,6 +679,132 @@ export function extractProfileCandidatesFromManual(
     candidateSeq += 1;
     return `${prefix}-${candidateSeq}`;
   };
+
+  // --- 0. Structured aircraft distance & vertical height tables (handles bare numbers whose units live in column headers) ---
+  {
+    let carriedHeading: string | null = null;
+    for (const page of index.pages) {
+      const lines = page.text.replace(/\r\n?/g, '\n').split('\n');
+      let section = carriedHeading ? `${carriedHeading} (continued)` : 'Section not identified';
+      let activeHeader: AircraftTableHeaderSpec | null = null;
+
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i].trim();
+        if (!line) {
+          activeHeader = null;
+          continue;
+        }
+        if (looksLikeHeading(line, lines[i + 1])) {
+          activeHeader = null;
+          carriedHeading = line.replace(/^#{1,6}\s+/, '').trim();
+          section = carriedHeading;
+          continue;
+        }
+        const directHeader = parseAircraftTableHeader(line);
+        if (directHeader) {
+          activeHeader = directHeader;
+          continue;
+        }
+        if (!activeHeader && lines[i + 1]) {
+          const combinedHeader = parseAircraftTableHeader(`${line} ${lines[i + 1].trim()}`);
+          if (combinedHeader) {
+            activeHeader = combinedHeader;
+            i += 1;
+            continue;
+          }
+        }
+        if (!activeHeader) continue;
+
+        const parsedRow = parseAircraftTableDataRow(line, activeHeader);
+        if (!parsedRow) {
+          activeHeader = null;
+          continue;
+        }
+
+        const scope = detectSectionScope(section, index.metadata.manualTitle);
+        const bucket = buckets[scope];
+        const distanceM = convertToMetres(parsedRow.horizontal, 'max');
+        const pageTag = page.pageNumber !== null ? `PDF p. ${page.pageNumber}` : 'Text';
+        const frameTag =
+          activeHeader.referenceFrame === 'from-pilot'
+            ? 'from pilot'
+            : activeHeader.referenceFrame === 'from-home-point'
+              ? 'from home point'
+              : 'stated distance';
+        const distanceNote = `${distanceM} m ${frameTag} (${pageTag})`;
+        const nameOver =
+          parsedRow.name.length > PROFILE_LIMITS_MAX.aircraftName
+            ? { field: 'name' as const, actual: parsedRow.name.length, max: PROFILE_LIMITS_MAX.aircraftName }
+            : undefined;
+        const sourceOver =
+          distanceNote.length > PROFILE_LIMITS_MAX.aircraftSource
+            ? { field: 'source' as const, actual: distanceNote.length, max: PROFILE_LIMITS_MAX.aircraftSource }
+            : undefined;
+        const { status, reason } = buildStatusAndReason(
+          page.method,
+          parsedRow.horizontal.unit !== 'm',
+          parsedRow.horizontal.rawText,
+          `${distanceM} m`,
+          [],
+        );
+
+        const alreadySeen = bucket.aircraft.find(
+          (existing) => existing.name.toLowerCase() === parsedRow.name.toLowerCase(),
+        );
+        if (!alreadySeen || alreadySeen.distanceM !== distanceM) {
+          bucket.aircraft.push({
+            id: nextId('aircraft'),
+            name: parsedRow.name,
+            operationScope: scope,
+            distanceM,
+            distanceNote,
+            originalWording: line,
+            originalValue: String(parsedRow.horizontal.value),
+            originalUnit: parsedRow.horizontal.unit,
+            convertedValue: String(distanceM),
+            pageNumber: page.pageNumber,
+            section,
+            extractionMethod: page.method,
+            conditions: [],
+            status: nameOver || sourceOver ? 'check' : status,
+            reason:
+              activeHeader.referenceFrame === 'from-pilot'
+                ? `${reason} Manual specifies "from pilot" (not home point).`
+                : reason,
+            referenceFrame: activeHeader.referenceFrame,
+            overLength: nameOver ?? sourceOver,
+          });
+        }
+
+        if (parsedRow.vertical) {
+          const heightM = convertToMetres(parsedRow.vertical, 'max');
+          const heightStatus = buildStatusAndReason(
+            page.method,
+            parsedRow.vertical.unit !== 'm',
+            parsedRow.vertical.rawText,
+            `${heightM} m`,
+            [],
+          );
+          bucket.limits.maxHeightM.push({
+            id: nextId('height'),
+            field: 'maxHeightM',
+            operationScope: scope,
+            originalWording: line,
+            originalValue: String(parsedRow.vertical.value),
+            originalUnit: parsedRow.vertical.unit,
+            convertedValue: String(heightM),
+            convertedUnit: 'm',
+            pageNumber: page.pageNumber,
+            section,
+            extractionMethod: page.method,
+            conditions: [],
+            status: heightStatus.status,
+            reason: heightStatus.reason,
+          });
+        }
+      }
+    }
+  }
 
   for (const passage of passages) {
     const text = passage.text;
