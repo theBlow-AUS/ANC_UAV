@@ -26,7 +26,7 @@ const {
 const { parseAgencyPack } = require('../data/pack-validator.ts');
 
 const metadata = {
-  operatorName: 'Southern Survey UAV',
+  operatorName: 'Example Rotor Services',
   reocLabel: 'ReOC 123',
   sourceIssuer: 'Operator',
   manualTitle: 'Operations Manual',
@@ -153,7 +153,7 @@ test('packs include only accepted entries, keep evidence anchors, and create a s
   unselected.status = 'review-required';
 
   const pack = buildManualPackDraft(index, 2);
-  assert.match(pack.name, /Southern Survey UAV.*ReOC 123.*Operations Manual/);
+  assert.match(pack.name, /Example Rotor Services.*ReOC 123.*Operations Manual/);
   assert.match(pack.version, /Revision 4\.2.*review 2/);
   assert.equal(pack.documents.length, 1);
   assert.equal(pack.rules.length, 1);
@@ -331,7 +331,7 @@ test('Phase 1.1: numbered rule paragraphs are not dropped as headings while true
 test('Phase 1.2: recognises common limit wording and aircraft-distance table rows', () => {
   const index = buildManualAnalysisIndex({
     documentId: 'local-wording',
-    sourceFileName: 'slss-rfs-sample.pdf',
+    sourceFileName: 'example-uav-sop-sample.pdf',
     sourceMimeType: 'application/pdf',
     extractionMethod: 'pdf',
     metadata,
@@ -482,7 +482,7 @@ test('Phase 1.6: reserves candidate capacity for operating figures on later page
     sourceFileName: 'manual-part1.pdf',
     sourceMimeType: 'application/pdf',
     extractionMethod: 'pdf',
-    metadata: { ...metadata, documentSetId: 'slss-7.2', documentSetLabel: 'SLSS Operations Manual 7.2', partNumber: 1, partCount: 3 },
+    metadata: { ...metadata, documentSetId: 'example-manual-7.2', documentSetLabel: 'Example UAV Operations Manual 7.2', partNumber: 1, partCount: 3 },
     pages: fillerPages,
     now: '2026-12-22T00:00:00.000Z',
   });
@@ -490,7 +490,7 @@ test('Phase 1.6: reserves candidate capacity for operating figures on later page
   assert.ok(index.candidates.length <= 300);
   const lateFigures = index.candidates.filter((c) => c.kind === 'operating-figure' && c.pageNumber === 13);
   assert.equal(lateFigures.length, 2, 'Operating figures from late pages must be preserved even when earlier pages hit the cap');
-  assert.equal(index.metadata.documentSetId, 'slss-7.2');
+  assert.equal(index.metadata.documentSetId, 'example-manual-7.2');
 });
 
 test('Phase 1.7: re-extraction preserves unchanged review decisions and resets changed ones', () => {
@@ -551,7 +551,7 @@ test('Phase 1.7: re-extraction preserves unchanged review decisions and resets c
 test('Phase 1.8: picture-heavy pages with text headers combine embedded and OCR text or warn if unread', () => {
   const index = buildManualAnalysisIndex({
     documentId: 'local-picture-page',
-    sourceFileName: 'slss-reoc.pdf',
+    sourceFileName: 'example-operator-reoc.pdf',
     sourceMimeType: 'application/pdf',
     extractionMethod: 'pdf',
     metadata,
@@ -560,7 +560,7 @@ test('Phase 1.8: picture-heavy pages with text headers combine embedded and OCR 
         pageNumber: 50,
         method: 'embedded-and-ocr',
         text: [
-          'SLSS Operations Manual Revision 7.2 · Page 50 of 443',
+          'Example UAV Operations Manual Revision 7.2 · Page 50 of 443',
           'CASA.ReOC.0123 · Expiry 30 April 2029',
         ].join('\n'),
         imageCoverage: 0.78,
@@ -568,7 +568,7 @@ test('Phase 1.8: picture-heavy pages with text headers combine embedded and OCR 
       {
         pageNumber: 131,
         method: 'embedded-text',
-        text: 'SLSS Operations Manual Revision 7.2 · Page 131 of 443',
+        text: 'Example UAV Operations Manual Revision 7.2 · Page 131 of 443',
         imageCoverage: 0.85,
         ocrSkippedImageHeavy: true,
       },
@@ -677,7 +677,7 @@ test('Phase 5: offline DOCX extractor preserves headings, lists, table rows, ign
 
   const index = buildManualAnalysisIndex({
     documentId: 'local-docx-1',
-    sourceFileName: 'casa-sample.docx',
+    sourceFileName: 'example-operator-sample.docx',
     sourceMimeType: DOCX_MIME_TYPE,
     extractionMethod: extracted.extractionMethod,
     metadata,

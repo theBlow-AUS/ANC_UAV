@@ -173,14 +173,20 @@ export default function ReocDetailsScreen() {
                       {approval.instrumentNumber}
                     </Text>
                     <Badge>{approval.allows}</Badge>
-                    {approval.confirmedByUser && expiry.state !== 'expired' ? (
+                    {approval.revision ? <Badge>Revision {approval.revision}</Badge> : null}
+                    {approval.superseded ? <Badge tone="muted">SUPERSEDED</Badge> : null}
+                    {approval.confirmedByUser && !approval.superseded && (expiry.state === 'valid' || expiry.state === 'expiring-soon') ? (
                       <Badge tone="good">CONFIRMED ON FILE</Badge>
+                    ) : expiry.state === 'unknown' ? (
+                      <Badge tone="warning">EXPIRY CHECK REQUIRED</Badge>
                     ) : (
                       <Badge tone="warning">UNCONFIRMED</Badge>
                     )}
                   </View>
                   {expiry.state === 'expired' ? (
                     <Callout title="Approval expired" tone="danger">{expiry.message}</Callout>
+                  ) : expiry.state === 'unknown' ? (
+                    <Callout title="Expiry not readable: check" tone="warning">{expiry.message}</Callout>
                   ) : expiry.state === 'expiring-soon' ? (
                     <Callout title="Approval expiring within 60 days" tone="warning">{expiry.message}</Callout>
                   ) : (
@@ -200,9 +206,10 @@ export default function ReocDetailsScreen() {
                     </Text>
                   ))}
                   <ActionButton
-                    label={approval.confirmedByUser ? 'Mark unconfirmed' : 'Confirm approval on file'}
+                    label={approval.confirmedByUser ? 'Mark unconfirmed' : approval.superseded ? 'Superseded revision' : 'Confirm approval on file'}
                     icon={approval.confirmedByUser ? 'slash' : 'check-circle'}
                     secondary={approval.confirmedByUser}
+                    disabled={!approval.confirmedByUser && (approval.superseded || expiry.state === 'unknown' || expiry.state === 'expired')}
                     onPress={() => {
                       void (async () => {
                         setActionError(null);
@@ -274,6 +281,37 @@ export default function ReocDetailsScreen() {
             })
           ) : (
             <Panel><Body>No operator contacts stored for this ReOC.</Body></Panel>
+          )}
+
+          <SectionHeading title="Requirements and procedures" detail="Accepted manual wording, grouped by operation and source page." />
+          {record.requirements.length ? (
+            [...REOC_OPERATIONS, 'Unsorted' as const].map((operation) => {
+              const requirements = record.requirements.filter((requirement) => requirement.operation === operation);
+              if (requirements.length === 0) return null;
+              return (
+                <View key={operation} style={{ gap: 8 }}>
+                  <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>{operation}</Text>
+                  {requirements.map((requirement) => (
+                    <Panel key={requirement.id}>
+                      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                        {requirement.group} · {requirement.condition}
+                      </Text>
+                      {requirement.heading !== 'Unsorted' ? (
+                        <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>{requirement.heading}</Text>
+                      ) : null}
+                      <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 21 }}>
+                        {requirement.exactWording}
+                      </Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                        {requirement.sourceDocument}{requirement.sourcePage ? ` · p. ${requirement.sourcePage}` : ''}
+                      </Text>
+                    </Panel>
+                  ))}
+                </View>
+              );
+            })
+          ) : (
+            <Panel><Body>No reviewed manual requirements or procedures are stored.</Body></Panel>
           )}
 
           {record.disagreements.length > 0 ? (

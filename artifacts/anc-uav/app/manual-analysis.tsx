@@ -532,7 +532,7 @@ export default function ManualAnalysisScreen() {
             });
             if (analysis) setReviewDirty(true);
           }}
-          placeholder="Group multi-part PDFs, e.g. SLSS Operations Manual 7.2"
+          placeholder="Group multi-part PDFs, e.g. Example UAV Operations Manual 7.2"
         />
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={{ flex: 1 }}>

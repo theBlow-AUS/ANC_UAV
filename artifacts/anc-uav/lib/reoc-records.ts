@@ -3,6 +3,7 @@ import { isEmergencyDialString } from './ui-store';
 
 export const REOC_RECORDS_KEY = 'anc-uav.reoc-records.v1';
 export const REOC_EXPORT_FORMAT = 'anc-uav.reoc-records';
+export const REOC_RECORDS_SCHEMA_VERSION = 2;
 export const REOC_EXPIRY_WARNING_DAYS = 60;
 
 export const REOC_OPERATIONS = [
@@ -37,6 +38,7 @@ export const REOC_REQUIREMENT_GROUPS = [
   'before flight',
   'if something goes wrong',
   'records',
+  'Unsorted',
 ] as const;
 export type ReocRequirementGroup = (typeof REOC_REQUIREMENT_GROUPS)[number];
 
@@ -112,6 +114,7 @@ const approvalSchema = z.object({
   conditions: z.array(longText).max(60),
   approvedAircraft: z.array(shortText).max(40),
   confirmedByUser: z.boolean(),
+  superseded: z.boolean().optional(),
   sourceDocument: shortText,
   sourcePage: pageRef,
   exactWording: longText,
@@ -119,7 +122,7 @@ const approvalSchema = z.object({
 
 const requirementSchema = z.object({
   id,
-  operation: z.enum(REOC_OPERATIONS),
+  operation: z.enum([...REOC_OPERATIONS, 'Unsorted']),
   condition: z.enum(REOC_CONDITIONS),
   group: z.enum(REOC_REQUIREMENT_GROUPS),
   heading: shortText,
@@ -175,7 +178,7 @@ export const reocRecordSchema = z.object({
 }).strict();
 
 export const reocRecordsDocSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(REOC_RECORDS_SCHEMA_VERSION),
   revision: z.number().int().nonnegative(),
   records: z.array(reocRecordSchema).max(50),
 }).strict();
@@ -191,7 +194,7 @@ export type ReocRecord = z.infer<typeof reocRecordSchema>;
 export type ReocRecordsDoc = z.infer<typeof reocRecordsDocSchema>;
 
 export function emptyReocRecordsDoc(): ReocRecordsDoc {
-  return { version: 1, revision: 0, records: [] };
+  return { version: REOC_RECORDS_SCHEMA_VERSION, revision: 0, records: [] };
 }
 
 export function newReocId() {
@@ -206,7 +209,33 @@ export function readReocRecords(raw: string): ReocRecordsDoc {
   if (raw.length > 3_000_000) {
     throw new Error('Saved ReOC record data exceeds the supported size.');
   }
-  return reocRecordsDocSchema.parse(JSON.parse(raw));
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Saved ReOC record data is invalid.');
+  }
+  const doc = parsed as Record<string, unknown>;
+  if (doc.version === 1 && Array.isArray(doc.records)) {
+    // Legacy merges may have carried confirmation onto a different instrument revision.
+    // Reset once on migration so the user can reconfirm the exact revision on file.
+    const records = doc.records.map((record) => {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
+      const value = record as Record<string, unknown>;
+      if (!Array.isArray(value.approvals)) return record;
+      return {
+        ...value,
+        approvals: value.approvals.map((approval) => {
+          if (!approval || typeof approval !== 'object' || Array.isArray(approval)) return approval;
+          return { ...(approval as Record<string, unknown>), confirmedByUser: false };
+        }),
+      };
+    });
+    return reocRecordsDocSchema.parse({
+      ...doc,
+      version: REOC_RECORDS_SCHEMA_VERSION,
+      records,
+    });
+  }
+  return reocRecordsDocSchema.parse(parsed);
 }
 
 export function findLinkedReocRecord(
@@ -233,7 +262,12 @@ export function parseAustralianDate(raw: string): Date | null {
   const iso = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (iso) {
     const d = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
-    return Number.isNaN(d.getTime()) ? null : d;
+    return !Number.isNaN(d.getTime()) &&
+      d.getUTCFullYear() === Number(iso[1]) &&
+      d.getUTCMonth() === Number(iso[2]) - 1 &&
+      d.getUTCDate() === Number(iso[3])
+      ? d
+      : null;
   }
 
   // DD Month YYYY (e.g. 30 April 2029)
@@ -249,15 +283,28 @@ export function parseAustralianDate(raw: string): Date | null {
     const year = Number(dmyWord[3]);
     if (monthIdx >= 0 && day >= 1 && day <= 31) {
       const d = new Date(Date.UTC(year, monthIdx, day));
-      return Number.isNaN(d.getTime()) ? null : d;
+      return !Number.isNaN(d.getTime()) &&
+        d.getUTCFullYear() === year &&
+        d.getUTCMonth() === monthIdx &&
+        d.getUTCDate() === day
+        ? d
+        : null;
     }
   }
 
   // DD/MM/YYYY
   const dmySlash = cleaned.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmySlash) {
-    const d = new Date(Date.UTC(Number(dmySlash[3]), Number(dmySlash[2]) - 1, Number(dmySlash[1])));
-    return Number.isNaN(d.getTime()) ? null : d;
+    const day = Number(dmySlash[1]);
+    const month = Number(dmySlash[2]);
+    const year = Number(dmySlash[3]);
+    const d = new Date(Date.UTC(year, month - 1, day));
+    return !Number.isNaN(d.getTime()) &&
+      d.getUTCFullYear() === year &&
+      d.getUTCMonth() === month - 1 &&
+      d.getUTCDate() === day
+      ? d
+      : null;
   }
 
   return null;
@@ -275,7 +322,7 @@ export function approvalExpiryStatus(expiryDate: string, now = new Date()): Expi
     return {
       state: 'unknown',
       daysRemaining: null,
-      message: 'Expiry date could not be parsed; check the original instrument.',
+      message: 'Expiry not readable: check the original instrument.',
     };
   }
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -311,9 +358,9 @@ export function computeOperationStatus(input: {
 }): ReocOperationStatus {
   const matchingApprovals = input.approvals.filter((a) => a.allows === input.operation);
   const confirmedValid = matchingApprovals.some((a) => {
-    if (!a.confirmedByUser) return false;
+    if (!a.confirmedByUser || a.superseded) return false;
     const expiry = approvalExpiryStatus(a.expiryDate, input.now);
-    return expiry.state !== 'expired';
+    return expiry.state === 'valid' || expiry.state === 'expiring-soon';
   });
   if (confirmedValid) return 'Approval on file';
   if (input.listedInManual || matchingApprovals.length > 0) return 'Listed only';

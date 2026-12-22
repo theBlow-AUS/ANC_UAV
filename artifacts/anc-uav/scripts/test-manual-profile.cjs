@@ -40,9 +40,9 @@ const {
 } = require('../lib/reoc-extractor.ts');
 
 const baseMetadata = {
-  operatorName: 'Southern Survey UAV',
+  operatorName: 'Example Rotor Services',
   reocLabel: 'CASA.ReOC.0123',
-  sourceIssuer: 'Southern Survey UAV',
+  sourceIssuer: 'Example Rotor Services',
   manualTitle: 'Operations Manual',
   manualVersion: 'Rev 7.2',
   country: 'Australia',
@@ -378,7 +378,7 @@ test('detects guidance/report documents and version conflicts without network re
     const guidanceIndex = makeIndex(
       [{ pageNumber: 1, method: 'embedded-text', text: 'CASA Standard Scenario Guidance\nExample text: 120 m AGL.' }],
       {
-        sourceFileName: 'RFS-UAV-SOP-v1.2.2.pdf',
+        sourceFileName: 'example-region-uav-sop-v1.2.2.pdf',
         metadata: {
           manualTitle: 'CASA Standard Scenario Guidance',
           manualVersion: '1.2',
@@ -403,7 +403,7 @@ test('Phase 3: source-detail suggestions surface early-page title/revision/date 
       pageNumber: 1,
       method: 'embedded-text',
       text: [
-        'ACT ESA Standard Operating Procedure',
+        'Example Region Aviation Procedure',
         'SOP 2.2.29',
         'Effective Date: 15 March 2026',
       ].join('\n'),
@@ -519,12 +519,12 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
       method: 'embedded-text',
       text: [
         'ORGANISATION DETAILS',
-        'Name of legal entity: Surf Life Saving Services Pty Ltd',
-        'Trading name: Australian UAV Service',
-        'ARN: 1054321',
-        'ABN: 12 345 678 901',
-        'Operating agency: NSW Rural Fire Service',
-        'Managed service provider: Surf Life Saving Services Pty Ltd',
+        'Name of legal entity: Example Rotor Services Pty Ltd',
+        'Trading name: Example Aerial Services',
+        'ARN: 0000001',
+        'ABN: 00 000 000 000',
+        'Operating agency: Example Regional Response Unit',
+        'Managed service provider: Example Rotor Services Pty Ltd',
       ].join('\n'),
     },
     {
@@ -532,19 +532,19 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
       method: 'embedded-text',
       text: [
         'KEY PERSONNEL',
-        'Chief Remote Pilot   Jane Example   ARN 1022334   12 March 2025',
+        'Chief Remote Pilot   Morgan Example   ARN 0000002   12 March 2025',
         'BVLOS Responsible',
-        'Person Joshua Orr   ARN 1099887   01 April 2026',
+        'Person Riley Sample   ARN 0000003   01 April 2026',
         'Emergency Services   000',
-        'ATSB Aviation Reporting   1800 011 034',
-        'In an incident, contact the AUAVS Duty Officer immediately.',
+        'ATSB Aviation Reporting   1800 000 000',
+        'In an incident, contact the Example Ops Desk immediately.',
       ].join('\n'),
     },
     {
       pageNumber: 50,
       method: 'embedded-and-ocr',
       text: [
-        'Trading name: Surf Life Saving UAV',
+        'Trading name: Example Rotor Response UAV',
         'Number CASA.ReOC.0123 · Expiry date: 30 April 2029',
         'Page 50 of 443',
       ].join('\n'),
@@ -552,13 +552,13 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
   ]);
 
   const extraction = extractReocFromManual(index);
-  assert.equal(extraction.identity.legalName, 'Surf Life Saving Services Pty Ltd');
-  assert.equal(extraction.identity.arn, '1054321');
+  assert.equal(extraction.identity.legalName, 'Example Rotor Services Pty Ltd');
+  assert.equal(extraction.identity.arn, '0000001');
   assert.equal(extraction.identity.reocNumber, 'CASA.ReOC.0123');
-  assert.equal(extraction.operatingAgency, 'NSW Rural Fire Service');
-  assert.equal(extraction.reocHolder, 'Surf Life Saving Services Pty Ltd');
+  assert.equal(extraction.operatingAgency, 'Example Regional Response Unit');
+  assert.equal(extraction.reocHolder, 'Example Rotor Services Pty Ltd');
   assert.ok(
-    extraction.keyPeople.some((p) => p.position === 'BVLOS Responsible Person' && /Joshua Orr/.test(p.name)),
+    extraction.keyPeople.some((p) => p.position === 'BVLOS Responsible Person' && /Riley Sample/.test(p.name)),
     'wrapped BVLOS Responsible Person label must be joined and extracted',
   );
   assert.equal(
@@ -579,7 +579,7 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
   const atsb = extraction.contacts.find((c) => /ATSB/i.test(c.nameOrRole));
   assert.ok(atsb);
   assert.equal(atsb.isReportingContact, true);
-  const dutyOfficer = extraction.contacts.find((c) => /AUAVS Duty Officer/i.test(c.nameOrRole));
+  const dutyOfficer = extraction.contacts.find((c) => /Example Ops Desk/i.test(c.nameOrRole));
   assert.ok(dutyOfficer);
   assert.equal(dutyOfficer.number, 'Number not found');
   assert.ok(
@@ -597,8 +597,8 @@ test('Phase 4: dedicated CASA instrument reader parses dates, conditions, aircra
       text: [
         'Instrument number CASA.EVLOS.0123',
         'Revision: 2',
-        'Holder: Surf Life Saving Services Pty Ltd',
-        'ARN: 1054321',
+        'Holder: Example Rotor Services Pty Ltd',
+        'ARN: 0000001',
         'This instrument commences on 5 May 2026 and is repealed at the end of 30 April 2029.',
         'Definitions of approved RPA:',
         'Group 1 multirotor: DJI Matrice 30T',
@@ -614,7 +614,7 @@ test('Phase 4: dedicated CASA instrument reader parses dates, conditions, aircra
   assert.equal(approvals.length, 1);
   assert.equal(approvals[0].instrumentNumber, 'CASA.EVLOS.0123');
   assert.equal(approvals[0].revision, '2');
-  assert.equal(approvals[0].arn, '1054321');
+  assert.equal(approvals[0].arn, '0000001');
   assert.equal(approvals[0].startDate, '5 May 2026');
   assert.equal(approvals[0].expiryDate, '30 April 2029');
   assert.equal(approvals[0].allows, 'EVLOS class 1');
@@ -654,14 +654,14 @@ test('Phase 4: dedicated CASA instrument reader parses dates, conditions, aircra
 
 test('Phase 4: two documents naming different people in the same role flag older entry and keep ReOC storage separate from profiles', async () => {
   const older = [{
-    id: 'p1', position: 'Chief Remote Pilot', name: 'Alex Old', arn: '1000001',
+    id: 'p1', position: 'Chief Remote Pilot', name: 'Casey Sample', arn: '0000011',
     dateApproved: '1 Jan 2023', phone: '', email: '', sourceDocument: 'Manual 6.8',
-    sourcePage: 8, documentDate: '1 January 2024', possiblyOutOfDate: false, exactWording: 'CRP Alex Old',
+    sourcePage: 8, documentDate: '1 January 2024', possiblyOutOfDate: false, exactWording: 'CRP Casey Sample',
   }];
   const newer = [{
-    id: 'p2', position: 'Chief Remote Pilot', name: 'Sam New', arn: '1000002',
+    id: 'p2', position: 'Chief Remote Pilot', name: 'Jordan Sample', arn: '0000012',
     dateApproved: '1 Feb 2026', phone: '', email: '', sourceDocument: 'Manual 7.2',
-    sourcePage: 8, documentDate: '1 March 2026', possiblyOutOfDate: false, exactWording: 'CRP Sam New',
+    sourcePage: 8, documentDate: '1 March 2026', possiblyOutOfDate: false, exactWording: 'CRP Jordan Sample',
   }];
   const merged = mergeKeyPeopleHistory(older, newer);
   assert.equal(merged.find((p) => p.id === 'p1').possiblyOutOfDate, true);
@@ -676,7 +676,7 @@ test('Phase 4: two documents naming different people in the same role flag older
   const reocs = createReocStore(storage);
   await Promise.all([profiles.ready, reocs.ready]);
 
-  const idx = makeIndex([{ pageNumber: 1, method: 'embedded-text', text: 'Chief Remote Pilot   Sam New   ARN 1000002\nATSB Reporting   1800 011 034' }]);
+  const idx = makeIndex([{ pageNumber: 1, method: 'embedded-text', text: 'Chief Remote Pilot   Jordan Sample   ARN 0000012\nATSB Reporting   1800 000 000' }]);
   const ext = extractReocFromManual(idx);
   const rec = buildReocRecordFromExtraction({
     linkedReocLabel: profiles.get().doc.profiles[0].reoc,
@@ -689,12 +689,12 @@ test('Phase 4: two documents naming different people in the same role flag older
 
   // Ordinary profile backup must NOT contain personal names, phone numbers, or ARNs from ReOC records
   const profileBackup = exportProfiles(profiles.get().doc);
-  assert.doesNotMatch(profileBackup, /Sam New|1000002|1800 011 034/);
+  assert.doesNotMatch(profileBackup, /Jordan Sample|0000012|1800 000 000/);
 
   // Separate ReOC export contains the privacy warning and the record
   const reocExport = exportReocRecords(reocs.get().doc);
   assert.match(reocExport, /personal names, phone numbers/i);
-  assert.match(reocExport, /Sam New/);
+  assert.match(reocExport, /Jordan Sample/);
 });
 
 test('Phase 4: saving a manual followed by a CASA instrument and newer manual merges into one linked ReOC record', async () => {
@@ -706,11 +706,11 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   const reocs = createReocStore(storage);
   await reocs.ready;
 
-  const reocLabel = 'Surf Life Saving Services';
+  const reocLabel = 'Example Rotor Services';
   const manualV1 = {
     ...makeIndex(
-      [{ pageNumber: 7, method: 'embedded-text', text: 'Name of legal entity: Surf Life Saving Services Pty Ltd\nChief Remote Pilot   Alex Old   ARN 1000001\nATSB Reporting   1800 011 034' }],
-      { manualTitle: 'Manual 6.8', manualVersion: '6.8', effectiveDateNote: '1 January 2024' },
+      [{ pageNumber: 7, method: 'embedded-text', text: 'Name of legal entity: Example Rotor Services Pty Ltd\nChief Remote Pilot   Casey Sample   ARN 0000011\nATSB Reporting   1800 000 000' }],
+      { manualTitle: 'Example Operations Manual 6.8', manualVersion: '6.8', effectiveDateNote: '1 January 2024' },
     ),
     documentId: 'doc-manual-1',
   };
@@ -728,12 +728,12 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
         text: [
           'Instrument number CASA.EVLOS.0123',
           'Revision: 2',
-          'Holder: Surf Life Saving Services Pty Ltd',
-          'ARN: 1054321',
+          'Holder: Example Rotor Services Pty Ltd',
+          'ARN: 0000001',
           'This instrument commences on 5 May 2026 and is repealed at the end of 30 April 2029.',
         ].join('\n'),
       }],
-      { manualTitle: 'CASA.EVLOS.0123', manualVersion: '2', effectiveDateNote: '5 May 2026' },
+      { manualTitle: 'Example EVLOS Instrument 2', manualVersion: '2', effectiveDateNote: '5 May 2026' },
     ),
     documentId: 'doc-casa-evlos',
   };
@@ -745,8 +745,8 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
 
   const manualV2 = {
     ...makeIndex(
-      [{ pageNumber: 8, method: 'embedded-text', text: 'Chief Remote Pilot   Sam New   ARN 1000002' }],
-      { manualTitle: 'Manual 7.2', manualVersion: '7.2', effectiveDateNote: '1 March 2026' },
+      [{ pageNumber: 8, method: 'embedded-text', text: 'Chief Remote Pilot   Jordan Sample   ARN 0000012' }],
+      { manualTitle: 'Example Operations Manual 7.2', manualVersion: '7.2', effectiveDateNote: '1 March 2026' },
     ),
     documentId: 'doc-manual-2',
   };
@@ -761,8 +761,8 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   assert.ok(linked);
   assert.equal(linked.documents.length, 3);
   assert.ok(linked.approvals.some((a) => a.instrumentNumber === 'CASA.EVLOS.0123' && a.allows === 'EVLOS class 1'));
-  assert.equal(linked.keyPeople.find((p) => /Alex Old/.test(p.name)).possiblyOutOfDate, true);
-  assert.equal(linked.keyPeople.find((p) => /Sam New/.test(p.name)).possiblyOutOfDate, false);
+  assert.equal(linked.keyPeople.find((p) => /Casey Sample/.test(p.name)).possiblyOutOfDate, true);
+  assert.equal(linked.keyPeople.find((p) => /Jordan Sample/.test(p.name)).possiblyOutOfDate, false);
 });
 
 test('private PDF profile extraction skips cleanly when private fixtures are absent', (t) => {
