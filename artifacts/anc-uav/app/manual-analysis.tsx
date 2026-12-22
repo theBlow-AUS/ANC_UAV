@@ -13,11 +13,13 @@ import {
   TextField,
 } from '../components/FieldKit';
 import { ManualCandidateReviewCard } from '../components/ManualCandidateReviewCard';
+import { ManualProfileDraftReview } from '../components/ManualProfileDraftReview';
 import { useAppData } from '../context/AppDataContext';
 import { parseAgencyPack } from '../data/pack-validator';
 import type {
   ManualAnalysisIndex,
   ManualCandidate,
+  ManualProfileReviewChoices,
   ManualSourceMetadata,
 } from '../data/types';
 import {
@@ -26,6 +28,7 @@ import {
   mergeReviewDecisions,
   validateManualMetadata,
 } from '../lib/manual-analysis-model';
+import { extractSourceDetailSuggestions } from '../lib/manual-profile-candidates';
 import {
   deleteManualAnalysisIndex,
   exportExtractedManualText,
@@ -89,6 +92,7 @@ export default function ManualAnalysisScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reviewDirty, setReviewDirty] = useState(false);
+  const [profileDraftOpen, setProfileDraftOpen] = useState(false);
   const cancelRequested = useRef(false);
   const metadata = draftState?.documentId === documentId
     ? draftState.value
@@ -159,6 +163,20 @@ export default function ManualAnalysisScreen() {
           (b.manualMetadata?.partNumber ?? Number.MAX_SAFE_INTEGER),
       );
   }, [localDocuments, metadata?.documentSetId]);
+
+  const sourceSuggestions = useMemo(
+    () => (analysis ? extractSourceDetailSuggestions(analysis) : null),
+    [analysis],
+  );
+
+  async function saveProfileReviewState(choices: ManualProfileReviewChoices) {
+    if (!analysis || !metadata) return;
+    try {
+      await persistIndex({ ...analysis, metadata, profileReviewChoices: choices });
+    } catch {
+      // Non-fatal: the profile draft review flow continues without losing choices.
+    }
+  }
 
   function updateMetadata<K extends keyof ManualSourceMetadata>(
     key: K,
@@ -582,6 +600,40 @@ export default function ManualAnalysisScreen() {
             I am permitted to keep this copy and its extracted text on this device.
           </Text>
         </Pressable>
+        {sourceSuggestions &&
+        (sourceSuggestions.titles.length > 0 ||
+          sourceSuggestions.versions.length > 0 ||
+          sourceSuggestions.dates.length > 0) ? (
+          <View style={{ gap: 8, paddingTop: 8 }}>
+            <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '800' }}>
+              Suggested source details from extracted pages (tap to apply; never overwrites automatically)
+            </Text>
+            {sourceSuggestions.disagreements.map((note, idx) => (
+              <Callout key={`${idx}-${note}`} title="Document disagreement" tone="warning">
+                {note}
+              </Callout>
+            ))}
+            {[...sourceSuggestions.titles, ...sourceSuggestions.versions, ...sourceSuggestions.dates].map(
+              (suggestion, idx) => (
+                <Pressable
+                  key={`${suggestion.field}-${idx}-${suggestion.value}`}
+                  disabled={processing}
+                  onPress={() => updateMetadata(suggestion.field, suggestion.value)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderWidth: 2,
+                    borderColor: colors.ink,
+                  }}
+                >
+                  <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '700' }}>
+                    Use {suggestion.field === 'manualTitle' ? 'title' : suggestion.field === 'manualVersion' ? 'revision' : 'date'}: {suggestion.value} ({suggestion.sourceLabel})
+                  </Text>
+                </Pressable>
+              ),
+            )}
+          </View>
+        ) : null}
       </Panel>
 
       <Panel>
@@ -619,6 +671,20 @@ export default function ManualAnalysisScreen() {
             testID="export-extracted-manual-text"
           />
         ) : null}
+        {analysis && !reviewDirty ? (
+          <ActionButton
+            label={profileDraftOpen ? 'Close profile draft review' : 'Create profile draft from this manual'}
+            icon="sliders"
+            secondary={profileDraftOpen}
+            onPress={() => setProfileDraftOpen((open) => !open)}
+            disabled={processing}
+            testID="create-profile-draft-from-manual"
+          />
+        ) : analysis && reviewDirty ? (
+          <Text style={{ color: colors.mutedForeground, fontSize: 12, fontWeight: '700' }}>
+            Save review decisions before creating an operating profile draft from this manual.
+          </Text>
+        ) : null}
         {processing ? (
           <>
             <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>
@@ -655,6 +721,18 @@ export default function ManualAnalysisScreen() {
 
       {analysisLoading ? (
         <Panel><Body>Opening the saved local search index…</Body></Panel>
+      ) : null}
+
+      {analysis && !reviewDirty && profileDraftOpen ? (
+        <ManualProfileDraftReview
+          index={analysis}
+          onSaveReviewState={(choices) => void saveProfileReviewState(choices)}
+          onComplete={(message) => {
+            setProfileDraftOpen(false);
+            setNotice(message);
+          }}
+          onCancel={() => setProfileDraftOpen(false)}
+        />
       ) : null}
 
       {analysis ? (

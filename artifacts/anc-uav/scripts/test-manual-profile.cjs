@@ -17,9 +17,13 @@ require.extensions['.ts'] = (module, filename) => module._compile(
 
 const {
   blankProfileDraft,
+  buildManualReferenceNote,
   extractProfileCandidatesFromManual,
+  extractSourceDetailSuggestions,
+  findLessRestrictiveWarnings,
 } = require('../lib/manual-profile-candidates.ts');
 const { validateProfileDraft } = require('../lib/operating-profiles.ts');
+const { createProfileStore } = require('../lib/profile-store.ts');
 
 const baseMetadata = {
   operatorName: 'Southern Survey UAV',
@@ -377,6 +381,121 @@ test('detects guidance/report documents and version conflicts without network re
 
   const source = fs.readFileSync(path.join(root, 'lib/manual-profile-candidates.ts'), 'utf8');
   assert.doesNotMatch(source, /\bfetch\s*\(|XMLHttpRequest|AsyncStorage|from\s+['"]react['"]|react-native/i);
+});
+
+test('Phase 3: source-detail suggestions surface early-page title/revision/date and disagreements', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'ACT ESA Standard Operating Procedure',
+        'SOP 2.2.29',
+        'Effective Date: 15 March 2026',
+      ].join('\n'),
+    },
+    {
+      pageNumber: 2,
+      method: 'embedded-text',
+      text: [
+        'Footer: SOP 2.2.1 · Effective Date: 1 January 2024',
+      ].join('\n'),
+    },
+  ]);
+
+  const suggestions = extractSourceDetailSuggestions(index);
+  assert.ok(suggestions.titles.some((t) => /Standard Operating Procedure/i.test(t.value) && t.pageNumber === 1));
+  assert.ok(suggestions.versions.some((v) => /2\.2\.29/.test(v.value)));
+  assert.ok(suggestions.versions.some((v) => /2\.2\.1/.test(v.value)));
+  assert.ok(suggestions.dates.length >= 2);
+  assert.ok(suggestions.disagreements.some((d) => /2\.2\.29/.test(d) && /2\.2\.1/.test(d)));
+});
+
+test('Phase 3: flags less-restrictive figures and removes edited page references from manual note', () => {
+  const warnings = findLessRestrictiveWarnings(
+    { maxHeightM: '150', peopleM: '15', verticalFt: '400', horizontalM: '1000' },
+    { maxHeightM: 120, peopleM: 30, verticalFt: 500, horizontalM: 1500 },
+  );
+  assert.equal(warnings.length, 4);
+
+  const stricter = findLessRestrictiveWarnings(
+    { maxHeightM: '100', peopleM: '40', verticalFt: '500', horizontalM: '1500' },
+    { maxHeightM: 120, peopleM: 30, verticalFt: 500, horizontalM: 1500 },
+  );
+  assert.equal(stricter.length, 0);
+
+  const note = buildManualReferenceNote({
+    manualTitle: 'Operations Manual',
+    manualVersion: 'Rev 7.2',
+    fieldSources: {
+      maxHeightM: { fromManualUnchanged: true, pageNumber: 39 },
+      peopleM: { fromManualUnchanged: false, pageNumber: 36 }, // user edited -> page removed!
+      verticalFt: { fromManualUnchanged: true, pageNumber: 29 },
+      horizontalM: { fromManualUnchanged: true, pageNumber: 29 },
+    },
+  });
+  assert.match(note, /height p\. 39/);
+  assert.doesNotMatch(note, /people p\. 36/);
+  assert.match(note, /vertical p\. 29/);
+  assert.match(note, /horizontal p\. 29/);
+});
+
+test('Phase 3: saving reviewed draft keeps activeVersionId and existing versions unchanged and rejects stale revision', async () => {
+  const kv = new Map();
+  const storage = {
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  };
+  const store = createProfileStore(storage);
+  await store.ready;
+
+  const initialDoc = store.get().doc;
+  const initialActive = initialDoc.activeVersionId;
+  const initialProfile = initialDoc.profiles[0];
+  const initialVersionSnapshot = JSON.stringify(initialProfile.versions[0]);
+  const revisionAtOpen = initialDoc.revision;
+
+  const draft = blankProfileDraft('VLOS');
+  draft.reoc = initialProfile.reoc;
+  draft.name = initialProfile.name;
+  draft.label = 'Rev 7.2';
+  draft.manual = 'Operations Manual · Rev 7.2 · height p. 39';
+  draft.maxHeightM = '120';
+  draft.peopleM = '30';
+  draft.verticalFt = '500';
+  draft.horizontalM = '1500';
+
+  const saved = await store.save(draft, {
+    profileId: initialProfile.id,
+    expectedRevision: revisionAtOpen,
+  });
+  assert.equal(saved.ok, true);
+
+  const afterSave = store.get().doc;
+  assert.equal(afterSave.activeVersionId, initialActive, 'activeVersionId must not change on save');
+  assert.equal(
+    JSON.stringify(afterSave.profiles[0].versions[0]),
+    initialVersionSnapshot,
+    'existing version must remain completely unchanged',
+  );
+
+  // Stale revision save (profile changed while draft was open) must be rejected!
+  const stale = await store.save(
+    { ...draft, label: 'Rev 7.3' },
+    { profileId: initialProfile.id, expectedRevision: revisionAtOpen },
+  );
+  assert.equal(stale.ok, false);
+  assert.match(stale.error, /changed while this draft was open/i);
+});
+
+test('Phase 3: UI gates draft creation on saved review, has no accept-all, and routes strictly through ProfileForm', () => {
+  const screen = fs.readFileSync(path.join(root, 'app/manual-analysis.tsx'), 'utf8');
+  const review = fs.readFileSync(path.join(root, 'components/ManualProfileDraftReview.tsx'), 'utf8');
+  assert.match(screen, /analysis && !reviewDirty/);
+  assert.match(screen, /Create profile draft from this manual/);
+  assert.match(review, /<ProfileForm/);
+  assert.doesNotMatch(review, /accept\s+all/i);
+  assert.doesNotMatch(review, /AsyncStorage/);
 });
 
 test('private PDF profile extraction skips cleanly when private fixtures are absent', (t) => {

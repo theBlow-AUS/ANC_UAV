@@ -12,6 +12,7 @@ import type {
   ManualCandidateKind,
   ManualCandidateStatus,
   ManualPageMethod,
+  ManualProfileReviewChoices,
   ManualSourceMetadata,
 } from '../data/types';
 
@@ -187,6 +188,42 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
     throw new Error('The saved manual extraction type is invalid.');
   }
 
+  let profileReviewChoices: ManualProfileReviewChoices | undefined;
+  if (value.profileReviewChoices !== undefined) {
+    if (!isRecord(value.profileReviewChoices)) {
+      throw new Error('The saved manual profile-review state is invalid.');
+    }
+    const rawChoices = value.profileReviewChoices;
+    const updatedAt = boundedString(rawChoices.updatedAt, 'Profile review date', 80);
+    const parsedChoices: ManualProfileReviewChoices = { updatedAt };
+    if (rawChoices.documentClass === 'own-manual' || rawChoices.documentClass === 'reference-only') {
+      parsedChoices.documentClass = rawChoices.documentClass;
+    }
+    if (isRecord(rawChoices.chosenFields)) {
+      const allowedFields = new Set(['maxHeightM', 'peopleM', 'verticalFt', 'horizontalM']);
+      const allowedModes = new Set(['use', 'edit', 'blank', 'prior-version']);
+      const chosenFields: NonNullable<ManualProfileReviewChoices['chosenFields']> = {};
+      for (const [k, v] of Object.entries(rawChoices.chosenFields)) {
+        if (!allowedFields.has(k) || !isRecord(v)) continue;
+        if (typeof v.mode !== 'string' || !allowedModes.has(v.mode)) continue;
+        const val = boundedString(v.value, 'Reviewed field value', 120);
+        const page =
+          v.pageNumber === null
+            ? null
+            : Number.isInteger(v.pageNumber) && Number(v.pageNumber) >= 1 && Number(v.pageNumber) <= MAX_MANUAL_PAGES
+              ? Number(v.pageNumber)
+              : null;
+        chosenFields[k as 'maxHeightM' | 'peopleM' | 'verticalFt' | 'horizontalM'] = {
+          mode: v.mode as 'use' | 'edit' | 'blank' | 'prior-version',
+          value: val,
+          pageNumber: page,
+        };
+      }
+      parsedChoices.chosenFields = chosenFields;
+    }
+    profileReviewChoices = parsedChoices;
+  }
+
   return {
     schemaVersion: 1,
     documentId: boundedString(value.documentId, 'Document id', 200),
@@ -199,6 +236,7 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
     candidates,
     reviewCount: Number.isInteger(value.reviewCount) ? Number(value.reviewCount) : 0,
     warnings: value.warnings as string[],
+    ...(profileReviewChoices ? { profileReviewChoices } : {}),
   };
 }
 

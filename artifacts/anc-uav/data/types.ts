@@ -117,6 +117,16 @@ export type ManualCandidate = {
   possibleConflictWith: string[];
 };
 
+export type ManualProfileReviewChoices = {
+  documentClass?: 'own-manual' | 'reference-only';
+  updatedAt: string;
+  chosenFields?: Partial<Record<'maxHeightM' | 'peopleM' | 'verticalFt' | 'horizontalM', {
+    mode: 'use' | 'edit' | 'blank' | 'prior-version';
+    value: string;
+    pageNumber: number | null;
+  }>>;
+};
+
 export type ManualAnalysisIndex = {
   schemaVersion: 1;
   documentId: string;
@@ -129,6 +139,7 @@ export type ManualAnalysisIndex = {
   candidates: ManualCandidate[];
   reviewCount: number;
   warnings: string[];
+  profileReviewChoices?: ManualProfileReviewChoices;
 };
 
 export type ManualPackDraft = {

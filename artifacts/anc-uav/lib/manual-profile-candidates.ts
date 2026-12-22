@@ -1038,3 +1038,205 @@ export function extractProfileCandidatesFromManual(
     warnings,
   };
 }
+
+export type SourceDetailSuggestion = {
+  field: 'manualTitle' | 'manualVersion' | 'effectiveDateNote';
+  value: string;
+  pageNumber: number | null;
+  sourceLabel: string;
+};
+
+export type SourceDetailSuggestionsResult = {
+  titles: SourceDetailSuggestion[];
+  versions: SourceDetailSuggestion[];
+  dates: SourceDetailSuggestion[];
+  disagreements: string[];
+};
+
+export function extractSourceDetailSuggestions(
+  index: ManualAnalysisIndex,
+): SourceDetailSuggestionsResult {
+  const titles: SourceDetailSuggestion[] = [];
+  const versions: SourceDetailSuggestion[] = [];
+  const dates: SourceDetailSuggestion[] = [];
+  const seenTitle = new Set<string>();
+  const seenVersion = new Set<string>();
+  const seenDate = new Set<string>();
+
+  const earlyPages = index.pages.slice(0, 6);
+  for (const page of earlyPages) {
+    const lines = page.text
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+
+    // Title candidates on pages 1-2
+    if ((page.pageNumber ?? 1) <= 2) {
+      for (const line of lines.slice(0, 12)) {
+        if (
+          line.length >= 8 &&
+          line.length <= 120 &&
+          /\b(?:operations\s+manual|standard\s+operating\s+procedure|sop\b|rpa\s+manual|uav\s+manual|flight\s+manual|procedures?\s+manual)\b/i.test(
+            line,
+          ) &&
+          !CONTENTS_DOT_LEADER.test(line)
+        ) {
+          const norm = line.toLowerCase();
+          if (!seenTitle.has(norm)) {
+            seenTitle.add(norm);
+            titles.push({
+              field: 'manualTitle',
+              value: line,
+              pageNumber: page.pageNumber,
+              sourceLabel: page.pageNumber !== null ? `PDF p. ${page.pageNumber}` : 'Early text',
+            });
+          }
+        }
+      }
+    }
+
+    // Revision / version / SOP number candidates from headers, revision tables, and footers
+    for (const line of lines) {
+      const verMatch = line.match(
+        /\b(?:rev(?:ision)?|version|issue|edition|sop)\s*(?:no\.?|number|#)?\s*[:.-]?\s*(v?\d+(?:\.\d+){0,3}[a-z]?)\b/i,
+      );
+      if (verMatch) {
+        const val = verMatch[0].replace(/\s+/g, ' ').trim();
+        const norm = verMatch[1].toLowerCase().replace(/^v/, '');
+        if (!seenVersion.has(norm)) {
+          seenVersion.add(norm);
+          versions.push({
+            field: 'manualVersion',
+            value: val,
+            pageNumber: page.pageNumber,
+            sourceLabel: page.pageNumber !== null ? `PDF p. ${page.pageNumber}` : 'Document text',
+          });
+        }
+      }
+
+      const dateMatch = line.match(
+        /\b(?:effective(?:\s+date)?|issue\s+date|date\s+of\s+issue|dated|approved(?:\s+on)?|review\s+date)\s*[:.-]?\s*(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|[A-Za-z]{3,9}\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\b/i,
+      );
+      if (dateMatch) {
+        const val = dateMatch[0].replace(/\s+/g, ' ').trim();
+        const norm = dateMatch[1].toLowerCase();
+        if (!seenDate.has(norm)) {
+          seenDate.add(norm);
+          dates.push({
+            field: 'effectiveDateNote',
+            value: val,
+            pageNumber: page.pageNumber,
+            sourceLabel: page.pageNumber !== null ? `PDF p. ${page.pageNumber}` : 'Document text',
+          });
+        }
+      }
+    }
+  }
+
+  const disagreements: string[] = [];
+  if (versions.length > 1) {
+    disagreements.push(
+      `Multiple versions found in document: ${versions
+        .slice(0, 3)
+        .map((v) => `${v.value} (${v.sourceLabel})`)
+        .join(' vs ')}.`,
+    );
+  }
+  if (dates.length > 1) {
+    disagreements.push(
+      `Multiple dates found in document: ${dates
+        .slice(0, 3)
+        .map((d) => `${d.value} (${d.sourceLabel})`)
+        .join(' vs ')}.`,
+    );
+  }
+
+  return {
+    titles: titles.slice(0, 3),
+    versions: versions.slice(0, 4),
+    dates: dates.slice(0, 4),
+    disagreements,
+  };
+}
+
+export type LessRestrictiveWarning = {
+  field: ProfileLimitField;
+  message: string;
+};
+
+export function findLessRestrictiveWarnings(
+  chosen: Partial<Record<ProfileLimitField, string>>,
+  activeLimits: { maxHeightM: number; peopleM: number; verticalFt: number; horizontalM: number } | null,
+): LessRestrictiveWarning[] {
+  if (!activeLimits) return [];
+  const warnings: LessRestrictiveWarning[] = [];
+  const parsePos = (raw?: string) => {
+    if (!raw || !raw.trim()) return null;
+    const n = Number.parseFloat(raw.trim());
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
+  const maxH = parsePos(chosen.maxHeightM);
+  if (maxH !== null && maxH > activeLimits.maxHeightM) {
+    warnings.push({
+      field: 'maxHeightM',
+      message: `Less restrictive than active version: ${maxH} m exceeds current ${activeLimits.maxHeightM} m max height.`,
+    });
+  }
+  const people = parsePos(chosen.peopleM);
+  if (people !== null && people < activeLimits.peopleM) {
+    warnings.push({
+      field: 'peopleM',
+      message: `Less restrictive than active version: ${people} m is closer to people than current ${activeLimits.peopleM} m.`,
+    });
+  }
+  const vert = parsePos(chosen.verticalFt);
+  if (vert !== null && vert < activeLimits.verticalFt) {
+    warnings.push({
+      field: 'verticalFt',
+      message: `Less restrictive than active version: ${vert} ft is smaller than current ${activeLimits.verticalFt} ft vertical separation.`,
+    });
+  }
+  const horiz = parsePos(chosen.horizontalM);
+  if (horiz !== null && horiz < activeLimits.horizontalM) {
+    warnings.push({
+      field: 'horizontalM',
+      message: `Less restrictive than active version: ${horiz} m is smaller than current ${activeLimits.horizontalM} m horizontal separation.`,
+    });
+  }
+  return warnings;
+}
+
+export function buildManualReferenceNote(input: {
+  manualTitle: string;
+  manualVersion: string;
+  fieldSources: Partial<
+    Record<
+      ProfileLimitField,
+      { fromManualUnchanged: boolean; pageNumber: number | null }
+    >
+  >;
+}): string {
+  const labels: Record<ProfileLimitField, string> = {
+    maxHeightM: 'height',
+    peopleM: 'people',
+    verticalFt: 'vertical',
+    horizontalM: 'horizontal',
+  };
+  const pageRefs: string[] = [];
+  for (const field of ['maxHeightM', 'peopleM', 'verticalFt', 'horizontalM'] as const) {
+    const info = input.fieldSources[field];
+    if (info?.fromManualUnchanged && info.pageNumber !== null) {
+      pageRefs.push(`${labels[field]} p. ${info.pageNumber}`);
+    }
+  }
+  return [
+    input.manualTitle.trim(),
+    input.manualVersion.trim(),
+    pageRefs.length ? pageRefs.join(', ') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 500);
+}
