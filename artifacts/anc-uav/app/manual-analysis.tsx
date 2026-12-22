@@ -14,6 +14,7 @@ import {
 } from '../components/FieldKit';
 import { ManualCandidateReviewCard } from '../components/ManualCandidateReviewCard';
 import { ManualProfileDraftReview } from '../components/ManualProfileDraftReview';
+import { ManualReocReview } from '../components/ManualReocReview';
 import { useAppData } from '../context/AppDataContext';
 import { parseAgencyPack } from '../data/pack-validator';
 import type {
@@ -737,6 +738,10 @@ export default function ManualAnalysisScreen() {
 
       {analysis ? (
         <>
+          <ManualReocReview
+            index={analysis}
+            defaultReocLabel={metadata?.reocLabel || metadata?.operatorName || ''}
+          />
           <SectionHeading
             title="Review suggestions"
             detail={`${reviewCount} to review · ${acceptedCount} selected for a pack`}

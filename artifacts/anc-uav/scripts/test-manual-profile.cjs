@@ -22,8 +22,22 @@ const {
   extractSourceDetailSuggestions,
   findLessRestrictiveWarnings,
 } = require('../lib/manual-profile-candidates.ts');
-const { validateProfileDraft } = require('../lib/operating-profiles.ts');
+const { validateProfileDraft, exportProfiles } = require('../lib/operating-profiles.ts');
 const { createProfileStore } = require('../lib/profile-store.ts');
+const {
+  approvalExpiryStatus,
+  computeOperationStatus,
+  exportReocRecords,
+  findLinkedReocRecord,
+  REOC_OPERATIONS,
+} = require('../lib/reoc-records.ts');
+const { createReocStore } = require('../lib/reoc-store.ts');
+const {
+  buildReocRecordFromExtraction,
+  extractCasaInstrument,
+  extractReocFromManual,
+  mergeKeyPeopleHistory,
+} = require('../lib/reoc-extractor.ts');
 
 const baseMetadata = {
   operatorName: 'Southern Survey UAV',
@@ -496,6 +510,259 @@ test('Phase 3: UI gates draft creation on saved review, has no accept-all, and r
   assert.match(review, /<ProfileForm/);
   assert.doesNotMatch(review, /accept\s+all/i);
   assert.doesNotMatch(review, /AsyncStorage/);
+});
+
+test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbered roles, blocks 000, and keeps ATSB reporting separate', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 7,
+      method: 'embedded-text',
+      text: [
+        'ORGANISATION DETAILS',
+        'Name of legal entity: Surf Life Saving Services Pty Ltd',
+        'Trading name: Australian UAV Service',
+        'ARN: 1054321',
+        'ABN: 12 345 678 901',
+        'Operating agency: NSW Rural Fire Service',
+        'Managed service provider: Surf Life Saving Services Pty Ltd',
+      ].join('\n'),
+    },
+    {
+      pageNumber: 8,
+      method: 'embedded-text',
+      text: [
+        'KEY PERSONNEL',
+        'Chief Remote Pilot   Jane Example   ARN 1022334   12 March 2025',
+        'BVLOS Responsible',
+        'Person Joshua Orr   ARN 1099887   01 April 2026',
+        'Emergency Services   000',
+        'ATSB Aviation Reporting   1800 011 034',
+        'In an incident, contact the AUAVS Duty Officer immediately.',
+      ].join('\n'),
+    },
+    {
+      pageNumber: 50,
+      method: 'embedded-and-ocr',
+      text: [
+        'Trading name: Surf Life Saving UAV',
+        'Number CASA.ReOC.0123 · Expiry date: 30 April 2029',
+        'Page 50 of 443',
+      ].join('\n'),
+    },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  assert.equal(extraction.identity.legalName, 'Surf Life Saving Services Pty Ltd');
+  assert.equal(extraction.identity.arn, '1054321');
+  assert.equal(extraction.identity.reocNumber, 'CASA.ReOC.0123');
+  assert.equal(extraction.operatingAgency, 'NSW Rural Fire Service');
+  assert.equal(extraction.reocHolder, 'Surf Life Saving Services Pty Ltd');
+  assert.ok(
+    extraction.keyPeople.some((p) => p.position === 'BVLOS Responsible Person' && /Joshua Orr/.test(p.name)),
+    'wrapped BVLOS Responsible Person label must be joined and extracted',
+  );
+  assert.equal(
+    extraction.contacts.some((c) => c.number === '000'),
+    false,
+    '000 must never be added to extracted contacts',
+  );
+  assert.equal(
+    extraction.contacts.some((c) => /12 345 678 901/.test(c.number)),
+    false,
+    'ABN must not be extracted as a phone contact',
+  );
+  assert.equal(
+    extraction.approvals.some((a) => a.allows === 'BVLOS' || a.allows === 'EVLOS class 1'),
+    false,
+    'CASA.ReOC.* reference in a manual mentioning BVLOS Responsible Person must not fabricate a BVLOS/EVLOS approval',
+  );
+  const atsb = extraction.contacts.find((c) => /ATSB/i.test(c.nameOrRole));
+  assert.ok(atsb);
+  assert.equal(atsb.isReportingContact, true);
+  const dutyOfficer = extraction.contacts.find((c) => /AUAVS Duty Officer/i.test(c.nameOrRole));
+  assert.ok(dutyOfficer);
+  assert.equal(dutyOfficer.number, 'Number not found');
+  assert.ok(
+    extraction.disagreements.some((d) => /Trading name differs/i.test(d.topic)),
+    'trading name disagreement between pages 7 and 50 must be preserved',
+  );
+  assert.equal(extraction.statedTotalPages, 443);
+});
+
+test('Phase 4: dedicated CASA instrument reader parses dates, conditions, aircraft, expiry warnings, and status transitions', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0123',
+        'Revision: 2',
+        'Holder: Surf Life Saving Services Pty Ltd',
+        'ARN: 1054321',
+        'This instrument commences on 5 May 2026 and is repealed at the end of 30 April 2029.',
+        'Definitions of approved RPA:',
+        'Group 1 multirotor: DJI Matrice 30T',
+        'Schedule 1 — Conditions',
+        '1. Operations must not exceed 400 ft AGL outside controlled airspace (OCTA).',
+        '2. Do not operate within 3 NM of a controlled aerodrome without ATC approval.',
+        '3. Schedule 1 conditions override the operator procedures where inconsistent.',
+      ].join('\n'),
+    },
+  ]);
+
+  const approvals = extractCasaInstrument(index);
+  assert.equal(approvals.length, 1);
+  assert.equal(approvals[0].instrumentNumber, 'CASA.EVLOS.0123');
+  assert.equal(approvals[0].revision, '2');
+  assert.equal(approvals[0].arn, '1054321');
+  assert.equal(approvals[0].startDate, '5 May 2026');
+  assert.equal(approvals[0].expiryDate, '30 April 2029');
+  assert.equal(approvals[0].allows, 'EVLOS class 1');
+  assert.ok(approvals[0].conditions.length >= 3);
+  assert.equal(approvals[0].confirmedByUser, false);
+
+  // Unconfirmed => Listed only; Confirmed & valid => Approval on file
+  assert.equal(
+    computeOperationStatus({
+      operation: 'EVLOS class 1',
+      approvals,
+      listedInManual: true,
+      hasProcedures: true,
+      missingInContents: false,
+      now: new Date('2026-12-22T00:00:00Z'),
+    }),
+    'Listed only',
+  );
+  approvals[0].confirmedByUser = true;
+  assert.equal(
+    computeOperationStatus({
+      operation: 'EVLOS class 1',
+      approvals,
+      listedInManual: true,
+      hasProcedures: true,
+      missingInContents: false,
+      now: new Date('2026-12-22T00:00:00Z'),
+    }),
+    'Approval on file',
+  );
+
+  // Expiry warnings: within 60 days vs expired
+  assert.equal(approvalExpiryStatus('2027-02-01', new Date('2026-12-22T00:00:00Z')).state, 'expiring-soon');
+  assert.equal(approvalExpiryStatus('2026-11-01', new Date('2026-12-22T00:00:00Z')).state, 'expired');
+  assert.equal(REOC_OPERATIONS.includes('OCTA'), false, 'OCTA must never be an operation type');
+});
+
+test('Phase 4: two documents naming different people in the same role flag older entry and keep ReOC storage separate from profiles', async () => {
+  const older = [{
+    id: 'p1', position: 'Chief Remote Pilot', name: 'Alex Old', arn: '1000001',
+    dateApproved: '1 Jan 2023', phone: '', email: '', sourceDocument: 'Manual 6.8',
+    sourcePage: 8, documentDate: '1 January 2024', possiblyOutOfDate: false, exactWording: 'CRP Alex Old',
+  }];
+  const newer = [{
+    id: 'p2', position: 'Chief Remote Pilot', name: 'Sam New', arn: '1000002',
+    dateApproved: '1 Feb 2026', phone: '', email: '', sourceDocument: 'Manual 7.2',
+    sourcePage: 8, documentDate: '1 March 2026', possiblyOutOfDate: false, exactWording: 'CRP Sam New',
+  }];
+  const merged = mergeKeyPeopleHistory(older, newer);
+  assert.equal(merged.find((p) => p.id === 'p1').possiblyOutOfDate, true);
+  assert.equal(merged.find((p) => p.id === 'p2').possiblyOutOfDate, false);
+
+  const kv = new Map();
+  const storage = {
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  };
+  const profiles = createProfileStore(storage);
+  const reocs = createReocStore(storage);
+  await Promise.all([profiles.ready, reocs.ready]);
+
+  const idx = makeIndex([{ pageNumber: 1, method: 'embedded-text', text: 'Chief Remote Pilot   Sam New   ARN 1000002\nATSB Reporting   1800 011 034' }]);
+  const ext = extractReocFromManual(idx);
+  const rec = buildReocRecordFromExtraction({
+    linkedReocLabel: profiles.get().doc.profiles[0].reoc,
+    index: idx,
+    extraction: ext,
+    acceptedContacts: ext.contacts,
+  });
+  const saved = await reocs.saveRecord(rec);
+  assert.equal(saved.ok, true);
+
+  // Ordinary profile backup must NOT contain personal names, phone numbers, or ARNs from ReOC records
+  const profileBackup = exportProfiles(profiles.get().doc);
+  assert.doesNotMatch(profileBackup, /Sam New|1000002|1800 011 034/);
+
+  // Separate ReOC export contains the privacy warning and the record
+  const reocExport = exportReocRecords(reocs.get().doc);
+  assert.match(reocExport, /personal names, phone numbers/i);
+  assert.match(reocExport, /Sam New/);
+});
+
+test('Phase 4: saving a manual followed by a CASA instrument and newer manual merges into one linked ReOC record', async () => {
+  const kv = new Map();
+  const storage = {
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  };
+  const reocs = createReocStore(storage);
+  await reocs.ready;
+
+  const reocLabel = 'Surf Life Saving Services';
+  const manualV1 = {
+    ...makeIndex(
+      [{ pageNumber: 7, method: 'embedded-text', text: 'Name of legal entity: Surf Life Saving Services Pty Ltd\nChief Remote Pilot   Alex Old   ARN 1000001\nATSB Reporting   1800 011 034' }],
+      { manualTitle: 'Manual 6.8', manualVersion: '6.8', effectiveDateNote: '1 January 2024' },
+    ),
+    documentId: 'doc-manual-1',
+  };
+  const ext1 = extractReocFromManual(manualV1);
+  const save1 = await reocs.saveRecord(
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV1, extraction: ext1, acceptedContacts: ext1.contacts }),
+  );
+  assert.equal(save1.ok, true);
+
+  const casaInst = {
+    ...makeIndex(
+      [{
+        pageNumber: 1,
+        method: 'embedded-text',
+        text: [
+          'Instrument number CASA.EVLOS.0123',
+          'Revision: 2',
+          'Holder: Surf Life Saving Services Pty Ltd',
+          'ARN: 1054321',
+          'This instrument commences on 5 May 2026 and is repealed at the end of 30 April 2029.',
+        ].join('\n'),
+      }],
+      { manualTitle: 'CASA.EVLOS.0123', manualVersion: '2', effectiveDateNote: '5 May 2026' },
+    ),
+    documentId: 'doc-casa-evlos',
+  };
+  const ext2 = extractReocFromManual(casaInst);
+  const save2 = await reocs.saveRecord(
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: casaInst, extraction: ext2, acceptedContacts: ext2.contacts }),
+  );
+  assert.equal(save2.ok, true);
+
+  const manualV2 = {
+    ...makeIndex(
+      [{ pageNumber: 8, method: 'embedded-text', text: 'Chief Remote Pilot   Sam New   ARN 1000002' }],
+      { manualTitle: 'Manual 7.2', manualVersion: '7.2', effectiveDateNote: '1 March 2026' },
+    ),
+    documentId: 'doc-manual-2',
+  };
+  const ext3 = extractReocFromManual(manualV2);
+  const save3 = await reocs.saveRecord(
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV2, extraction: ext3, acceptedContacts: ext3.contacts }),
+  );
+  assert.equal(save3.ok, true);
+
+  assert.equal(reocs.get().doc.records.length, 1, 'sequential saves for the same linkedReocLabel must merge into one record');
+  const linked = findLinkedReocRecord(reocs.get().doc, reocLabel);
+  assert.ok(linked);
+  assert.equal(linked.documents.length, 3);
+  assert.ok(linked.approvals.some((a) => a.instrumentNumber === 'CASA.EVLOS.0123' && a.allows === 'EVLOS class 1'));
+  assert.equal(linked.keyPeople.find((p) => /Alex Old/.test(p.name)).possiblyOutOfDate, true);
+  assert.equal(linked.keyPeople.find((p) => /Sam New/.test(p.name)).possiblyOutOfDate, false);
 });
 
 test('private PDF profile extraction skips cleanly when private fixtures are absent', (t) => {

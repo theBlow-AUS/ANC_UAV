@@ -25,6 +25,7 @@ function RootLayoutNav() {
       <Stack.Screen name="imported-document" />
       <Stack.Screen name="manual-analysis" />
       <Stack.Screen name="manual-search" />
+      <Stack.Screen name="reoc-details" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="quick-reference" />
     </Stack>

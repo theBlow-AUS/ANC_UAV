@@ -10,11 +10,25 @@ import { useAppData } from '@/context/AppDataContext';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { cleanDialString, isEmergencyDialString, setUi } from '@/lib/ui-store';
+import { findVersion } from '@/lib/operating-profiles';
+import { useProfiles } from '@/lib/profile-store';
+import { findLinkedReocRecord } from '@/lib/reoc-records';
+import { useReocRecords } from '@/lib/reoc-store';
 
 export default function SettingsScreen() {
   const c = useColors();
   const ui = useUi();
   const { activePack, packs, localDocuments, incidentFrequencies, storageError } = useAppData();
+  const profilesState = useProfiles();
+  const reocState = useReocRecords();
+  const activeProfile = findVersion(profilesState.doc, profilesState.doc?.activeVersionId ?? null);
+  const activeReoc = findLinkedReocRecord(reocState.doc, activeProfile?.profile.reoc);
+  const activeOperatorContacts = (activeReoc?.contacts ?? []).filter(
+    (contact) =>
+      contact.number !== 'Number not found' &&
+      !isEmergencyDialString(contact.number) &&
+      cleanDialString(contact.number) !== null,
+  );
   const [name, setName] = useState('');
   const [number, setNumber] = useState('');
   const numberValid = cleanDialString(number) !== null && !isEmergencyDialString(number);
@@ -30,7 +44,24 @@ export default function SettingsScreen() {
 
   const contacts = (
     <View>
-      <Accordion title="Contacts" icon="phone" testID="acc-contacts" defaultOpen summary={`${ui.contacts.length} operational contacts · saved on this device`}>
+      <Accordion title="Contacts" icon="phone" testID="acc-contacts" defaultOpen summary={`${activeOperatorContacts.length + ui.contacts.length} operational contacts · saved on this device`}>
+      {activeOperatorContacts.length > 0 ? (
+        <View style={{ marginBottom: 8 }}>
+          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800', marginBottom: 6 }}>
+            ACTIVE OPERATOR CONTACTS ({activeProfile?.profile.reoc})
+          </Text>
+          {activeOperatorContacts.map((contact) => (
+            <CallButton
+              key={`reoc-${contact.id}`}
+              contact={{
+                id: contact.id,
+                name: `${contact.nameOrRole}${contact.isReportingContact ? ' (Reporting)' : ''}`,
+                number: contact.number,
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
       {ui.contacts.map((k) => (
         <CallButton key={k.id} contact={k}
           onRemove={() => setUi({ contacts: ui.contacts.filter((x) => x.id !== k.id) })} />

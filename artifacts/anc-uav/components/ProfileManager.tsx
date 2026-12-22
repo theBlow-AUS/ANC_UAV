@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, DISPLAY, Panel, SectionHeading } from '@/components/FieldKit';
@@ -192,7 +193,18 @@ export function ProfileManager() {
           ) : null}
           {reocs.map((r) => (
             <View key={r} style={{ marginBottom: 6 }}>
-              <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(22), textTransform: 'uppercase', marginBottom: 6 }}>{r}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(22), textTransform: 'uppercase', flex: 1 }}>{r}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ReOC details for ${r}`}
+                  onPress={() => router.push({ pathname: '/reoc-details', params: { reoc: r } })}
+                  style={{ minHeight: 40, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 2, borderColor: c.ink }}
+                  testID={`open-reoc-details-${r}`}
+                >
+                  <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800' }}>ReOC details</Text>
+                </Pressable>
+              </View>
               {profiles.filter((p) => p.reoc === r).map(profileBlock)}
             </View>
           ))}

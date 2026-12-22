@@ -61,6 +61,13 @@ export function ActiveProfile() {
           {version.manual ? `Manual: ${version.manual}` : 'No manual reference entered.'}
           {version.effectiveNote ? `\nEffective: ${version.effectiveNote}` : ''}
         </Text>
+        <ActionButton
+          secondary
+          icon="file-text"
+          label="ReOC details"
+          onPress={() => router.push({ pathname: '/reoc-details', params: { reoc: profile.reoc } })}
+          testID="active-profile-reoc-details"
+        />
       </View>
       <Badge tone="warning">OPERATOR-CONFIGURED · UNVERIFIED</Badge>
       <View style={{ height: 8 }} />
