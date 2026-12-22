@@ -60,10 +60,11 @@ export function AgencyFrequenciesManager({
 }) {
   const c = useColors();
   const ui = useUi();
-  const { entries, storageError } = useAgencyFrequencies();
+  const { entries, readBlocked, storageError } = useAgencyFrequencies();
   const { doc } = useProfiles();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(openFormInitially);
+  const [reloading, setReloading] = useState(false);
   const [draft, setDraft] = useState<AgencyFrequencyDraft>(() =>
     emptyDraft(activeOperator || ALL_PROFILES_SCOPE),
   );
@@ -153,18 +154,24 @@ export function AgencyFrequenciesManager({
           {formatFrequencySource(entry)}
         </Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-          <ActionButton label="Edit" icon="edit-2" secondary onPress={() => startEdit(entry)} />
+          <ActionButton label="Edit" icon="edit-2" secondary disabled={readBlocked} onPress={() => startEdit(entry)} />
           <ActionButton
             label="Duplicate"
             icon="copy"
             secondary
-            onPress={() => void agencyFrequencyStore.duplicate(entry.id)}
+            disabled={readBlocked}
+            onPress={() => {
+              void agencyFrequencyStore.duplicate(entry.id).then((res) => {
+                if (!res.ok) setError(res.error);
+              });
+            }}
           />
           {idx > 0 ? (
             <ActionButton
               label="Move up"
               icon="arrow-up"
               secondary
+              disabled={readBlocked}
               onPress={() => void agencyFrequencyStore.move(entry.id, 'up')}
             />
           ) : null}
@@ -173,6 +180,7 @@ export function AgencyFrequenciesManager({
               label="Move down"
               icon="arrow-down"
               secondary
+              disabled={readBlocked}
               onPress={() => void agencyFrequencyStore.move(entry.id, 'down')}
             />
           ) : null}
@@ -180,6 +188,7 @@ export function AgencyFrequenciesManager({
             label="Delete"
             icon="trash-2"
             secondary
+            disabled={readBlocked}
             onPress={() => {
               Alert.alert('Delete agency frequency?', `Remove "${entry.name}" from this device?`, [
                 { text: 'Cancel', style: 'cancel' },
@@ -198,12 +207,30 @@ export function AgencyFrequenciesManager({
 
   return (
     <Panel>
-      {storageError ? <Callout title="Storage issue" tone="danger">{storageError}</Callout> : null}
+      {storageError ? (
+        <Callout title={readBlocked ? 'Saved frequencies locked to prevent data loss' : 'Storage issue'} tone="danger">
+          {storageError}
+        </Callout>
+      ) : null}
+      {readBlocked ? (
+        <ActionButton
+          label={reloading ? 'Reloading…' : 'Reload saved frequencies'}
+          icon="refresh-cw"
+          disabled={reloading}
+          testID="reload-agency-frequencies"
+          onPress={() => {
+            setReloading(true);
+            void agencyFrequencyStore.reload().finally(() => setReloading(false));
+          }}
+        />
+      ) : null}
+      {error ? <Callout title="Could not save" tone="danger">{error}</Callout> : null}
       {notice ? <Callout title="Saved" tone="good">{notice}</Callout> : null}
 
       <ActionButton
         label={formOpen ? 'Close frequency form' : 'Add frequency'}
         icon={formOpen ? 'x' : 'plus'}
+        disabled={readBlocked}
         onPress={() => (formOpen ? setFormOpen(false) : startNew())}
         testID="add-agency-frequency"
       />

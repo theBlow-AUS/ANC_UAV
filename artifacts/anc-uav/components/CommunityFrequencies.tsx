@@ -1,13 +1,13 @@
-import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useNavigation } from '../context/NavigationContext';
 import { useColors } from '../hooks/useColors';
 import { useUi } from '../hooks/useUi';
 import { communityPage, searchCommunity, type CommunityResult, type FrequencyGroup } from '../lib/community-aviation';
 import { communityStore, useCommunityAviation } from '../lib/community-store';
 import { kmToNm, parseCoordinate } from '../lib/geo';
+import { formatPositionSummary, requestOneTimeGpsPosition } from '../lib/location';
 import { ActionButton, Badge, Callout, Panel, SectionHeading, Seg, TextField } from './FieldKit';
 
 const GROUP_LABEL: Record<FrequencyGroup, string> = {
@@ -65,8 +65,7 @@ export function CommunityFrequencies() {
   const c = useColors();
   const ui = useUi();
   const { snapshot, ready, busy, error, usingBundled, readBlocked } = useCommunityAviation();
-  const { query, setQuery } = useNavigation();
-  const [permission, requestPermission] = Location.useForegroundPermissions();
+  const { query, sharedPosition, setSharedPosition } = useNavigation();
   const [search, setSearch] = useState('');
   const [radius, setRadius] = useState('50');
   const [group, setGroup] = useState<FrequencyGroup | 'all'>('all');
@@ -103,34 +102,27 @@ export function CommunityFrequencies() {
   function commitManual() {
     const p = parseCoordinate(lat, lon);
     if (!p) { setOriginMsg('Invalid coordinates. Origin unchanged. Use decimal degrees, latitude -90 to 90, longitude -180 to 180.'); return; }
-    setQuery({ ...query, position: p }); setPage(0);
-    setOriginMsg('Manual origin set.');
+    setSharedPosition({ latitude: p.latitude, longitude: p.longitude, source: 'typed', accuracyM: null, capturedAt: new Date().toISOString() });
+    setPage(0);
+    setOriginMsg('Typed origin set.');
   }
   async function useGps() {
     setOriginMsg(''); setGpsBusy(true);
     try {
-      let coords: { latitude: number; longitude: number };
-      if (Platform.OS === 'web') {
-        const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-          navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
-        coords = pos.coords;
-      } else {
-        const perm = permission?.granted ? permission : await requestPermission();
-        if (!perm.granted) {
-          setOriginMsg(perm.canAskAgain ? 'Location permission not granted. Origin unchanged; enter coordinates manually.'
-            : 'Location permission blocked in device settings. Origin unchanged; enter coordinates manually.');
-          return;
-        }
-        coords = (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })).coords;
+      const res = await requestOneTimeGpsPosition();
+      if (!res.ok) {
+        setOriginMsg(res.error);
+        return;
       }
-      const p = parseCoordinate(String(coords.latitude), String(coords.longitude));
-      if (!p) throw new Error();
-      setQuery({ ...query, position: p }); setPage(0);
-      setLat(p.latitude.toFixed(5)); setLon(p.longitude.toFixed(5));
-      setOriginMsg('Device GPS origin set.');
-    } catch {
-      setOriginMsg('No device position available. Origin unchanged; enter coordinates manually.');
-    } finally { setGpsBusy(false); }
+      setSharedPosition(res.position);
+      setPage(0);
+      setLat(res.position.latitude.toFixed(5));
+      setLon(res.position.longitude.toFixed(5));
+      const summary = formatPositionSummary(res.position);
+      setOriginMsg(`Shared GPS origin set (${summary.accuracyLabel ?? 'accuracy unknown'}).`);
+    } finally {
+      setGpsBusy(false);
+    }
   }
 
   return <>

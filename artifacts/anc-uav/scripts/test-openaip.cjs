@@ -261,7 +261,7 @@ test('app wiring never imports the disabled vault or an environment/shared-key s
     assert.doesNotMatch(read(f), /process\.env|EXPO_PUBLIC|secure-vault|saveProviderCredential|console\.log/);
   }
   assert.match(read('app/_layout.tsx'), /<OpenAipProvider>[\s\S]*<NavigationProvider>/);
-  assert.match(read('app/(tabs)/map.tsx'), /<OpenAipManager/);
+  assert.match(read('app/settings-data.tsx'), /<OpenAipManager/);
   assert.match(read('components/OpenAipManager.tsx'), /secureTextEntry/);
   assert.match(read('components/OpenAipManager.tsx'), /s !== 'active'.*setDraft\(''\)/);
   assert.match(read('context/NavigationContext.tsx'), /downloadedOpenAip \? \[REFERENCE, downloadedOpenAip\]/);

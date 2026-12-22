@@ -3,12 +3,13 @@ import { Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, SectionHeading, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
 import { explainNotam, type NotamExplanation } from '../lib/notam-explainer';
+import { toolSessionStore, useToolSession } from '../lib/tool-session-store';
 
 const MAX_NOTAM_LENGTH = 12_000;
 
 export function NotamExplainer({ embedded = false }: { embedded?: boolean }) {
   const colors = useColors();
-  const [draft, setDraft] = useState('');
+  const { notamInput: draft } = useToolSession();
   const [result, setResult] = useState<NotamExplanation | null>(null);
   const [error, setError] = useState('');
 
@@ -23,7 +24,7 @@ export function NotamExplainer({ embedded = false }: { embedded?: boolean }) {
   }
 
   function updateDraft(value: string) {
-    setDraft(value);
+    toolSessionStore.patch({ notamInput: value });
     setResult(null);
     setError('');
   }

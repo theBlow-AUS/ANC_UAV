@@ -102,7 +102,7 @@ Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you
 
 ### Create a first profile
 
-1. Go to **Settings → Profiles → Manage → New profile** (starts blank; use **See example** if you want to view the read-only Demo ReOC figures first).
+1. Go to **Settings → Profiles and ReOC → New profile** (starts blank; use **See example** if you want to view the read-only Demo ReOC figures first).
 2. Enter the **Operator / ReOC** label for the organisation whose manual governs the operation. You can select an existing operator label or enter a new one.
 3. Give the profile a meaningful **Profile name**, for example `Baseline RPAS` or `Survey operations`.
 4. Enter a unique **Version label** within this profile. Include a manual version or date if useful, for example `Manual 4.2 — 2026-11`.

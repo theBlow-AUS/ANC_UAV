@@ -86,6 +86,7 @@ type KV = {
 export type AgencyFrequencyStoreState = {
   entries: AgencyFrequency[];
   hydrated: boolean;
+  readBlocked: boolean;
   storageError: string | null;
 };
 
@@ -235,6 +236,36 @@ export function groupAgencyFrequencies(
   };
 }
 
+export type AviateFrequencySelection = {
+  topAssigned: IncidentFrequency | null;
+  topStanding: AgencyFrequency | null;
+  eligibleStandingCount: number;
+  moreCount: number;
+};
+
+/**
+ * Selects frequencies for Aviate: only the active operator's or "All profiles" standing
+ * frequencies are eligible, never another operator's entries.
+ */
+export function selectAviateFrequencies(
+  incidentFrequencies: IncidentFrequency[],
+  standingFrequencies: AgencyFrequency[],
+  activeOperator: string | null,
+): AviateFrequencySelection {
+  const grouped = groupAgencyFrequencies(standingFrequencies, activeOperator);
+  const eligibleStanding = [...grouped.activeOperatorEntries, ...grouped.allProfilesEntries];
+  const topAssigned = incidentFrequencies[0] ?? null;
+  const topStanding = eligibleStanding[0] ?? null;
+  const totalShown = (topAssigned ? 1 : 0) + (topStanding ? 1 : 0);
+  const totalRelevant = incidentFrequencies.length + eligibleStanding.length;
+  return {
+    topAssigned,
+    topStanding,
+    eligibleStandingCount: eligibleStanding.length,
+    moreCount: Math.max(0, totalRelevant - totalShown),
+  };
+}
+
 export function agencyFrequencyDraftFromAssignment(
   assignment: IncidentFrequency,
   operatorScope = ALL_PROFILES_SCOPE,
@@ -303,58 +334,98 @@ export function newAgencyFrequencyId(): string {
   return `af-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+export function parseStoredAgencyFrequencies(raw: string): { ok: true; entries: AgencyFrequency[] } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'Saved agency frequencies could not be read. Editing is blocked to protect your saved data.' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Saved agency frequencies have an unexpected format. Editing is blocked to protect your saved data.' };
+  }
+  const doc = parsed as Partial<AgencyFrequenciesDoc>;
+  if (doc.version !== 1 || !Array.isArray(doc.entries)) {
+    return { ok: false, error: 'Saved agency frequencies have an unsupported format. Editing is blocked to protect your saved data.' };
+  }
+  if (doc.entries.length > MAX_AGENCY_FREQUENCIES) {
+    return { ok: false, error: `Saved agency frequencies exceed the limit of ${MAX_AGENCY_FREQUENCIES}. Editing is blocked to protect your saved data.` };
+  }
+  const out: AgencyFrequency[] = [];
+  const seenIds = new Set<string>();
+  for (const item of doc.entries) {
+    const clean = sanitizeAgencyFrequency(item);
+    if (!clean) {
+      return { ok: false, error: 'One or more saved agency frequencies are invalid. Editing is blocked to protect your saved data.' };
+    }
+    let id = clean.id;
+    while (seenIds.has(id)) id = `${clean.id}-${seenIds.size}`;
+    seenIds.add(id);
+    out.push({ ...clean, id });
+  }
+  return { ok: true, entries: out };
+}
+
 export function createAgencyFrequencyStore(storage: KV) {
   let state: AgencyFrequencyStoreState = {
     entries: [],
     hydrated: false,
+    readBlocked: false,
     storageError: null,
   };
   const subs = new Set<() => void>();
   const emit = () => subs.forEach((fn) => fn());
   let chain: Promise<unknown> = Promise.resolve();
 
-  const ready = storage
-    .getItem(AGENCY_FREQUENCIES_KEY)
-    .then((raw) => {
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as Partial<AgencyFrequenciesDoc>;
-          state = {
-            entries: sanitizeAgencyFrequencyList(parsed?.entries),
-            hydrated: true,
-            storageError: null,
-          };
-        } catch {
-          state = {
-            entries: [],
-            hydrated: true,
-            storageError: 'Saved agency frequencies could not be read.',
-          };
+  async function load(): Promise<void> {
+    try {
+      const raw = await storage.getItem(AGENCY_FREQUENCIES_KEY);
+      if (raw !== null) {
+        const parsed = parseStoredAgencyFrequencies(raw);
+        if (parsed.ok) {
+          state = { entries: parsed.entries, hydrated: true, readBlocked: false, storageError: null };
+        } else {
+          state = { entries: [], hydrated: true, readBlocked: true, storageError: parsed.error };
         }
       } else {
-        state = { entries: [], hydrated: true, storageError: null };
+        state = { entries: [], hydrated: true, readBlocked: false, storageError: null };
       }
-      emit();
-    })
-    .catch(() => {
+    } catch {
       state = {
         entries: [],
         hydrated: true,
-        storageError: 'Saved agency frequencies could not be opened on this device.',
+        readBlocked: true,
+        storageError: 'Saved agency frequencies could not be opened on this device. Editing is blocked to protect your saved data.',
       };
-      emit();
-    });
+    }
+    emit();
+  }
+
+  let ready: Promise<void> = load();
 
   function commit(
-    mutate: (entries: AgencyFrequency[]) => AgencyFrequency[],
+    mutate: (entries: AgencyFrequency[]) => { ok: true; next: AgencyFrequency[] } | { ok: false; error: string },
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const run = chain.then(async () => {
       await ready;
-      const next = mutate(state.entries).slice(0, MAX_AGENCY_FREQUENCIES);
-      const doc: AgencyFrequenciesDoc = { version: 1, entries: next };
+      if (state.readBlocked) {
+        return {
+          ok: false as const,
+          error: state.storageError ?? 'Saved agency frequencies could not be read. Reload before making changes.',
+        };
+      }
+      const mutated = mutate(state.entries);
+      if (!mutated.ok) return mutated;
+      if (mutated.next.length > MAX_AGENCY_FREQUENCIES) {
+        return {
+          ok: false as const,
+          error: `You can save up to ${MAX_AGENCY_FREQUENCIES} agency frequencies. Delete one before adding another.`,
+        };
+      }
+      const doc: AgencyFrequenciesDoc = { version: 1, entries: mutated.next };
       try {
         await storage.setItem(AGENCY_FREQUENCIES_KEY, JSON.stringify(doc));
-        state = { entries: next, hydrated: true, storageError: null };
+        state = { entries: mutated.next, hydrated: true, readBlocked: false, storageError: null };
         emit();
         return { ok: true as const };
       } catch {
@@ -369,13 +440,23 @@ export function createAgencyFrequencyStore(storage: KV) {
   }
 
   return {
-    ready,
+    get ready() {
+      return ready;
+    },
     get: () => state,
     subscribe: (fn: () => void) => {
       subs.add(fn);
       return () => {
         subs.delete(fn);
       };
+    },
+    reload() {
+      const run = chain.then(async () => {
+        ready = load();
+        await ready;
+      });
+      chain = run.then(() => undefined, () => undefined);
+      return run;
     },
     add(draft: AgencyFrequencyDraft) {
       const checked = validateAgencyFrequencyDraft(draft);
@@ -387,23 +468,38 @@ export function createAgencyFrequencyStore(storage: KV) {
         createdAt: now,
         updatedAt: now,
       };
-      return commit((entries) => [...entries, entry]);
+      return commit((entries) => {
+        if (entries.length >= MAX_AGENCY_FREQUENCIES) {
+          return {
+            ok: false,
+            error: `Limit reached: you can save up to ${MAX_AGENCY_FREQUENCIES} agency frequencies. Delete one before adding another.`,
+          };
+        }
+        return { ok: true, next: [...entries, entry] };
+      });
     },
     update(id: string, draft: AgencyFrequencyDraft) {
       const checked = validateAgencyFrequencyDraft(draft);
       if (!checked.ok) return Promise.resolve({ ok: false as const, error: checked.error });
       const now = new Date().toISOString();
-      return commit((entries) =>
-        entries.map((item) =>
+      return commit((entries) => ({
+        ok: true,
+        next: entries.map((item) =>
           item.id === id ? { ...item, ...checked.value, updatedAt: now } : item,
         ),
-      );
+      }));
     },
     duplicate(id: string) {
       const now = new Date().toISOString();
       return commit((entries) => {
         const idx = entries.findIndex((item) => item.id === id);
-        if (idx < 0) return entries;
+        if (idx < 0) return { ok: true, next: entries };
+        if (entries.length >= MAX_AGENCY_FREQUENCIES) {
+          return {
+            ok: false,
+            error: `Limit reached: you can save up to ${MAX_AGENCY_FREQUENCIES} agency frequencies. Delete one before duplicating.`,
+          };
+        }
         const source = entries[idx];
         const copy: AgencyFrequency = {
           ...source,
@@ -414,26 +510,38 @@ export function createAgencyFrequencyStore(storage: KV) {
         };
         const next = [...entries];
         next.splice(idx + 1, 0, copy);
-        return next;
+        return { ok: true, next };
       });
     },
     move(id: string, direction: 'up' | 'down') {
       return commit((entries) => {
         const idx = entries.findIndex((item) => item.id === id);
         const target = direction === 'up' ? idx - 1 : idx + 1;
-        if (idx < 0 || target < 0 || target >= entries.length) return entries;
+        if (idx < 0 || target < 0 || target >= entries.length) return { ok: true, next: entries };
         const next = [...entries];
         const [item] = next.splice(idx, 1);
         next.splice(target, 0, item);
-        return next;
+        return { ok: true, next };
       });
     },
     remove(id: string) {
-      return commit((entries) => entries.filter((item) => item.id !== id));
+      return commit((entries) => ({ ok: true, next: entries.filter((item) => item.id !== id) }));
     },
     importEntries(incoming: AgencyFrequency[]) {
-      const clean = sanitizeAgencyFrequencyList(incoming);
-      if (!clean.length) return Promise.resolve({ ok: true as const });
+      if (!Array.isArray(incoming) || incoming.length === 0) {
+        return Promise.resolve({ ok: true as const });
+      }
+      const clean: AgencyFrequency[] = [];
+      for (const item of incoming) {
+        const checked = sanitizeAgencyFrequency(item);
+        if (!checked) {
+          return Promise.resolve({
+            ok: false as const,
+            error: 'One or more imported agency frequencies are invalid. Nothing was imported.',
+          });
+        }
+        clean.push(checked);
+      }
       return commit((existing) => {
         const out = [...existing];
         for (const item of clean) {
@@ -445,10 +553,16 @@ export function createAgencyFrequencyStore(storage: KV) {
               e.operatorScope.toLowerCase() === item.operatorScope.toLowerCase(),
           );
           if (!dup) {
+            if (out.length >= MAX_AGENCY_FREQUENCIES) {
+              return {
+                ok: false,
+                error: `Importing these frequencies would exceed the limit of ${MAX_AGENCY_FREQUENCIES} saved agency frequencies. Nothing was imported.`,
+              };
+            }
             out.push({ ...item, id: newAgencyFrequencyId() });
           }
         }
-        return out;
+        return { ok: true, next: out };
       });
     },
   };

@@ -23,12 +23,23 @@ function RootLayoutNav() {
       <Stack.Screen name="references" />
       <Stack.Screen name="add-assignment" />
       <Stack.Screen name="agency-frequencies" />
+      <Stack.Screen name="airport-frequencies" />
       <Stack.Screen name="imported-document" />
       <Stack.Screen name="manual-analysis" />
       <Stack.Screen name="manual-search" />
       <Stack.Screen name="reoc-details" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="quick-reference" />
+      <Stack.Screen name="tool-notam" />
+      <Stack.Screen name="tool-met" />
+      <Stack.Screen name="tool-distance-bearing" />
+      <Stack.Screen name="tool-aerodrome" />
+      <Stack.Screen name="tool-wind" />
+      <Stack.Screen name="settings-how-i-fly" />
+      <Stack.Screen name="settings-profiles" />
+      <Stack.Screen name="settings-contacts" />
+      <Stack.Screen name="settings-display" />
+      <Stack.Screen name="settings-data" />
     </Stack>
   );
 }

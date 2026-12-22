@@ -381,8 +381,8 @@ test('Phase 2E: Demo ReOC is valid read-only built-in data, never exported, neve
   assert.equal(profiles.get().doc.profiles.some((p) => p.reoc.includes('Example Drone Services')), false);
   assert.equal(reocs.get().doc.records.some((r) => r.linkedReocLabel.includes('Example Drone Services')), false);
 
-  // DemoBanner appears on Aviate, Navigate, Comms, and Map
-  for (const tab of ['index.tsx', 'navigate.tsx', 'comms.tsx', 'map.tsx']) {
+  // DemoBanner appears on Aviate, Navigate, Comms, Tools, and Settings (/map redirects to /navigate)
+  for (const tab of ['index.tsx', 'navigate.tsx', 'comms.tsx', 'tools.tsx', 'settings.tsx']) {
     const src = fs.readFileSync(path.join(root, 'app/(tabs)', tab), 'utf8');
     assert.match(src, /<DemoBanner\s*\/>/, `${tab} must render DemoBanner`);
   }

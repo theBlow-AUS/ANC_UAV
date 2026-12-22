@@ -1,8 +1,7 @@
-import { CommunityFrequencies } from '../components/CommunityFrequencies';
-import { Screen } from '../components/FieldKit';
+import { Redirect, useLocalSearchParams } from 'expo-router';
 
-export default function AirportFrequenciesScreen() {
-  return <Screen title="Radio lookup" subtitle="Offline community reference · not operational clearance" back>
-    <CommunityFrequencies />
-  </Screen>;
+/** Retired /airport-frequencies route: redirects to /comms while preserving any query parameters. */
+export default function AirportFrequenciesRedirectScreen() {
+  const params = useLocalSearchParams();
+  return <Redirect href={{ pathname: '/comms', params }} />;
 }

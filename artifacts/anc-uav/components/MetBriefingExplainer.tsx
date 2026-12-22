@@ -3,13 +3,14 @@ import { Linking, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, SectionHeading, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
 import { explainMetBriefing, type MetReading } from '../lib/met-briefing';
+import { toolSessionStore, useToolSession } from '../lib/tool-session-store';
 
 export function MetBriefingExplainer({ embedded = false }: { embedded?: boolean }) {
   const c = useColors();
-  const [draft, setDraft] = useState('');
+  const { metInput: draft } = useToolSession();
   const [reading, setReading] = useState<MetReading | null>(null);
   const [error, setError] = useState('');
-  function change(text: string) { setDraft(text); setReading(null); setError(''); }
+  function change(text: string) { toolSessionStore.patch({ metInput: text }); setReading(null); setError(''); }
   return <View>
     {!embedded ? <SectionHeading title="MET briefing · plain English" detail="Local reader for METAR/SPECI observations, TAFs and Australian briefings" /> : null}
     <Callout title="Reading aid, not a weather briefing">

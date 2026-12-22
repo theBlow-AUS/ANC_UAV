@@ -22,13 +22,15 @@ function harness(file, overrides = {}) {
     if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
     return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
   };
+  const toolSession = require('../lib/tool-session-store.ts').createToolSessionStore();
   const mocks = {
-    react: { useState: state, useRef: initial => state(() => ({ current: initial }))[0], useEffect() {}, useMemo: fn => fn() },
+    react: { useState: state, useRef: initial => state(() => ({ current: initial }))[0], useEffect() {}, useMemo: fn => fn(), useSyncExternalStore: (_s, get) => get() },
     'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', Platform: { OS: 'ios' }, Linking: { openSettings: async () => {} } },
     '@expo/vector-icons': { Feather: 'Feather' },
-    'expo-router': { router: { navigate() {}, setParams() {} }, useLocalSearchParams: () => ({}) },
+    'expo-router': { router: { navigate() {}, setParams() {}, push() {} }, useLocalSearchParams: () => ({}) },
     '@/components/FieldKit': { ...fields, DISPLAY: 'Test' },
-    '@/hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', card: 'white', signal: 'yellow', ink: 'black', onSignal: 'black', destructive: 'red' }) },
+    '@/components/CautionBar': { CautionBar: 'CautionBar' },
+    '@/hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', card: 'white', signal: 'yellow', ink: 'black', onSignal: 'black', destructive: 'red', border: 'gray' }) },
     '@/hooks/useUi': { useUi: () => ({ fs: n => n, unit: 'km', crew: 'multi', text: 1 }) },
     '@/lib/ui-store': {
       setUi() {},
@@ -38,10 +40,16 @@ function harness(file, overrides = {}) {
     'expo-location': { useForegroundPermissions: () => [{ granted: true }, async () => ({ granted: true })],
       Accuracy: { High: 'high' }, getCurrentPositionAsync: async () => ({ coords: { latitude: -33, longitude: 151, accuracy: 5 }, timestamp: 1000 }) },
     './FieldKit': { ...fields, DISPLAY: 'Test' },
-    '../hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', card: 'white', signal: 'yellow', ink: 'black', destructive: 'red' }) },
+    './SourceChooser': { useEffectiveOperatingSource: () => ({ source: 'reoc', showStarterNotice: false }) },
+    '../hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', card: 'white', signal: 'yellow', ink: 'black', destructive: 'red', border: 'gray' }) },
     '../hooks/useUi': { useUi: () => ({ fs: n => n, unit: 'km' }) },
     '../lib/ui-store': { setUi() {} },
-    '../context/NavigationContext': { useNavigation: () => ({ query: { position: null }, setQuery() {} }) },
+    '../lib/tool-session-store': { toolSessionStore: toolSession, useToolSession: () => toolSession.get() },
+    '../lib/location': {
+      formatPositionSummary: p => ({ old: false, sourceLabel: 'GPS', coordsLabel: `${p.latitude}, ${p.longitude}`, accuracyLabel: p.accuracyM === null ? null : `±${Math.round(p.accuracyM)} m`, ageLabel: 'Just now', timeIso: p.capturedAt }),
+      requestOneTimeGpsPosition: async () => ({ ok: true, position: { latitude: -33, longitude: 151, source: 'gps', accuracyM: 5, capturedAt: new Date(1000).toISOString() } }),
+    },
+    '../context/NavigationContext': { useNavigation: () => ({ query: { position: null }, setQuery() {}, sharedPosition: null, setSharedPosition() {} }) },
     '../lib/geo': geo, '../lib/airspace': airspace,
     ...overrides,
   };
@@ -65,16 +73,18 @@ const text = node => {
   return typeof node === 'object' ? text(node.props?.children) : String(node);
 };
 
-test('six tools live only in Tools, which precedes Settings', () => {
+test('tools live as plain rows opening full screens in Tools, which precedes Settings in the five-tab layout', () => {
   const tools = read('app/(tabs)/tools.tsx'), tabs = read('app/(tabs)/_layout.tsx');
-  assert.equal((tools.match(/<Accordion /g) || []).length, 6);
-  for (const name of ['NotamExplainer', 'MetBriefingExplainer', 'DistanceConverter', 'CoordinateCalculator', 'AerodromeDistanceComparison', 'WindCheckTool'])
-    assert.match(tools, new RegExp(`<${name}\\b`));
-  assert.ok(tabs.indexOf('name="map"') < tabs.indexOf('name="tools"'));
+  assert.doesNotMatch(tools, /<Accordion\b/, 'Tools must use plain rows with no fold-outs');
+  for (const route of ['/tool-notam', '/tool-met', '/tool-distance-bearing', '/tool-aerodrome', '/tool-wind', '/quick-reference', '/checklists', '/library'])
+    assert.match(tools, new RegExp(route.replace('/', '\\/')));
+  assert.ok(tabs.indexOf('name="index"') < tabs.indexOf('name="navigate"'));
+  assert.ok(tabs.indexOf('name="navigate"') < tabs.indexOf('name="comms"'));
+  assert.ok(tabs.indexOf('name="comms"') < tabs.indexOf('name="tools"'));
   assert.ok(tabs.indexOf('name="tools"') < tabs.indexOf('name="settings"'));
+  assert.match(tabs, /name="map"\s+options=\{\{\s*href:\s*null\s*\}\}/);
   assert.doesNotMatch(read('app/(tabs)/comms.tsx'), /NotamExplainer/);
   assert.doesNotMatch(read('app/(tabs)/navigate.tsx'), /MetBriefingExplainer|aerodromeComparison|windComparison|tempComparison/);
-  assert.doesNotMatch(read('app/(tabs)/map.tsx'), /unit-converter-input|origin-latitude|destination-latitude/);
 });
 
 test('accordion retains the identical child tree when closed and supports independent state', () => {
@@ -142,13 +152,13 @@ test('coordinate calculator computes distance/bearing, labels GPS and invalidate
   assert.match(text(tree), /Enter valid latitude/);
 });
 
-test('map taps, GPS and measurement output remain outside disclosures; incident summaries keep frequencies visible', () => {
-  const map = read('app/(tabs)/map.tsx'), comms = read('app/(tabs)/comms.tsx');
-  assert.match(map, /<OfflineMap/);
-  assert.match(map, /testID="tap-origin-mode"/);
-  assert.match(map, /testID="tap-destination-mode"/);
-  assert.match(map, /label="Use current location"/);
-  assert.match(map, /Initial true bearing/);
+test('map taps, GPS and measurement output remain outside disclosures on Navigate; Comms keeps frequencies visible', () => {
+  const navigate = read('app/(tabs)/navigate.tsx'), comms = read('app/(tabs)/comms.tsx');
+  assert.match(navigate, /<OfflineMap/);
+  assert.match(navigate, /testID="tap-origin-mode"/);
+  assert.match(navigate, /testID="tap-destination-mode"/);
+  assert.match(navigate, /Use current location/);
+  assert.match(navigate, /Initial true bearing/);
   assert.match(comms, /Assigned for this job/);
   assert.match(comms, /incidentFrequencies\.map/);
   assert.doesNotMatch(comms, /item\.packId === activePack\.id/);
@@ -197,8 +207,8 @@ test('crew-message route shows the banner on Aviate while leaving its aircraft c
       AGENCY_FREQUENCY_TYPE_LABELS: {},
       formatFrequencySource: () => '',
       formatFrequencyValue: () => '',
-      groupAgencyFrequencies: () => ({ activeOperator: null, activeOperatorEntries: [], allProfilesEntries: [], otherOperators: [] }),
-      useAgencyFrequencies: () => ({ entries: [], hydrated: true, storageError: null }),
+      selectAviateFrequencies: () => ({ topAssigned: null, topStanding: null, eligibleStandingCount: 0, moreCount: 0 }),
+      useAgencyFrequencies: () => ({ entries: [], hydrated: true, readBlocked: false, storageError: null }),
     },
     '@/lib/operating-profiles': { findVersion: () => null },
     '@/lib/profile-store': { useProfiles: () => ({ doc: null, hydrated: true, readBlocked: false, error: null }) },
@@ -207,8 +217,7 @@ test('crew-message route shows the banner on Aviate while leaving its aircraft c
   assert.ok(all(tree, n => n.type === 'Text' && text(n).includes('Communicate internally, with your crew, constantly.')).length);
   assert.ok(all(tree, n => n.type === 'ActiveProfile').length);
   assert.ok(all(tree, n => n.type === 'UavWeather').length);
-  const rail = all(tree, n => n.type === 'PriorityRail')[0];
-  assert.equal(rail.props.selectedIndex, 0);
+  assert.ok(field(tree, 'crew-priority-line'), 'single-line crew priority order should appear on Aviate');
 });
 
 test('an emergency-number contact cannot invoke the phone link even if passed directly', () => {

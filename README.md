@@ -25,11 +25,10 @@ The primary sections are:
 | Section | Purpose |
 | --- | --- |
 | **Aviate** | Source chooser (Recreational CASA basics, Demo ReOC, or My ReOC profile), active limits, aircraft distances, recorded frequencies, and local UAV weather. |
-| **Navigate** | General navigation and weather shorthand and position tools. |
-| **Comms** | Job-assigned frequencies, standing agency frequencies, sample radio scripts, and installed aerodrome or airspace references. |
-| **Map** | Map-based distance and bearing measurement, optional GPS, offline map layers, and OpenAIP overlays. |
-| **Tools** | On-device NOTAM and MET reading aids, unit conversion, coordinate calculations, aerodrome distance comparison, and user-entered wind check. |
-| **Settings** | Operating source chooser, ReOC profiles, standing agency frequencies, contacts, display options, content library, and privacy information. |
+| **Navigate** | Offline reference map, shared position (GPS/map/typed with 10-minute age indicator), point-to-point distance/bearing, nearby aerodromes, and map layers. |
+| **Comms** | Job-assigned frequencies, standing agency frequencies, sample radio scripts, community airport frequency lookup, and installed area frequency records. |
+| **Tools** | Plain list opening full-screen tools (entries kept during the session): NOTAM & MET plain-English readers, Distance & bearing (with km/NM converter), Aerodrome distance, Wind check, Quick reference, Checklists, and Documents. |
+| **Settings** | Plain list opening dedicated screens: How I fly, Profiles and ReOC, Agency frequencies, Contacts, Display, Data and storage, and Privacy and about. |
 
 Profiles hold operator-entered values and references to an operator or ReOC,
 manual version, and operation type such as VLOS, EVLOS, or BVLOS. New installs

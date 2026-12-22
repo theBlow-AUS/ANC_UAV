@@ -4,6 +4,7 @@ import { parseNavigationPack, type NavigationPack } from '../data/navigation-pac
 import referenceJson from '../data/australia-reference.json';
 import { OPENAIP_AU_PACK } from '../data/openaip-pack';
 import type { QueryContext } from '../lib/navigation';
+import type { SharedPosition } from '../lib/location';
 import { MAX_NAVIGATION_BYTES } from '../lib/navigation-storage';
 import { useOpenAip } from './OpenAipContext';
 import { OPENAIP_PACK_ID, openAipNavigationPack } from '../lib/openaip-data';
@@ -18,6 +19,8 @@ type Value = {
   busy: boolean;
   canReset: boolean; resetUnreadable: () => Promise<void>;
   query: QueryContext; setQuery: (q: QueryContext) => void;
+  sharedPosition: SharedPosition | null;
+  setSharedPosition: (pos: SharedPosition | null) => void;
   liveTime: boolean; setLiveTime: (live: boolean) => void;
   altitudeInput: string; setAltitudeInput: (input: string) => void;
   install: (pack: NavigationPack) => Promise<void>;
@@ -40,6 +43,14 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const locked = useRef(false);
   const unreadable = useRef(false);
   const [query, setQuery] = useState<QueryContext>({ position: null, altitude: null, altitudeReference: 'AMSL', utc: new Date().toISOString() });
+  const [sharedPosition, setSharedPositionState] = useState<SharedPosition | null>(null);
+  const setSharedPosition = (pos: SharedPosition | null) => {
+    setSharedPositionState(pos);
+    setQuery(prev => ({
+      ...prev,
+      position: pos ? { latitude: pos.latitude, longitude: pos.longitude } : null,
+    }));
+  };
   useEffect(() => {
     const interval = setInterval(() => setClock(new Date().toISOString()), 15000);
     return () => clearInterval(interval);
@@ -86,7 +97,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const packs = [...(downloadedOpenAip ? [REFERENCE, downloadedOpenAip] : BUILTIN_PACKS), ...saved.packs];
   const active = packs.find(p => p.id === saved.activeId) ?? REFERENCE;
   return <Context.Provider value={{
-    packs, active, ready, error, busy, query: { ...query, utc: liveTime ? clock : query.utc }, setQuery, liveTime, setLiveTime, altitudeInput, setAltitudeInput,
+    packs, active, ready, error, busy, query: { ...query, utc: liveTime ? clock : query.utc }, setQuery, sharedPosition, setSharedPosition, liveTime, setLiveTime, altitudeInput, setAltitudeInput,
     canReset: unreadable.current,
     resetUnreadable: async () => {
       if (!unreadable.current || locked.current || !ready) throw new Error('Navigation reset unavailable.');

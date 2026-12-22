@@ -12,16 +12,23 @@ import { useUi } from '@/hooks/useUi';
 import { formatMetres } from '@/lib/aircraft';
 import { blankProfileDraft, findVersion, toDraft, type OperatingProfile, type ProfileDraft, type ProfileVersion, type SaveTarget } from '@/lib/operating-profiles';
 import { profileStore, useProfiles, type ProfileResult } from '@/lib/profile-store';
+import { setUi } from '@/lib/ui-store';
 
 type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number };
 type Confirm = { kind: 'version' | 'profile'; id: string } | null;
 
 /** Settings: operating profiles grouped by operator / ReOC. One open form at a time; list actions lock while editing or busy. */
-export function ProfileManager({ startNewTrigger = false }: { startNewTrigger?: boolean }) {
+export function ProfileManager({
+  startNewTrigger = false,
+  alwaysOpen = false,
+}: {
+  startNewTrigger?: boolean;
+  alwaysOpen?: boolean;
+}) {
   const c = useColors();
   const ui = useUi();
   const { doc, hydrated, readBlocked, error } = useProfiles();
-  const [open, setOpen] = useState(startNewTrigger);
+  const [open, setOpen] = useState(alwaysOpen || startNewTrigger);
   const [showExample, setShowExample] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -42,13 +49,14 @@ export function ProfileManager({ startNewTrigger = false }: { startNewTrigger?: 
   const reocs = Array.from(new Set(profiles.map((p) => p.reoc))).sort((a, b) => a.localeCompare(b));
   const locked = busy || !!editing || readBlocked || !doc;
 
-  const run = async (op: () => Promise<ProfileResult>, success: string) => {
+  const run = async (op: () => Promise<ProfileResult>, success: string, onSuccess?: () => void) => {
     if (busy) return;
     setBusy(true); setFailure(null); setNotice(null);
     try {
       const res = await op();
       if (!res.ok) { setFailure(res.error); return; }
       setConfirm(null);
+      onSuccess?.();
       setNotice(success);
     } catch {
       setFailure('The change could not be saved. Your saved profiles are unchanged.');
@@ -84,9 +92,9 @@ export function ProfileManager({ startNewTrigger = false }: { startNewTrigger?: 
         </Text>
         {isActive
           ? <ActionButton secondary icon="slash" label="Stop using" disabled={locked} testID={`deselect-${v.id}`}
-              onPress={() => run(() => profileStore.select(null), 'No profile is in use. Aviate shows no limits until you choose one.')} />
+              onPress={() => run(() => profileStore.select(null), 'No profile is in use. Aviate shows no limits until you choose one.', () => setUi({ operatingSource: 'reoc', operatingSourceExplicit: true }))} />
           : <ActionButton icon="check-circle" label="Use version" disabled={locked} testID={`use-${v.id}`}
-              onPress={() => run(() => profileStore.select(v.id), `Aviate now shows ${p.name} version ${v.label}.`)} />}
+              onPress={() => run(() => profileStore.select(v.id), `Switched to My ReOC profile. Aviate now shows ${p.name} version ${v.label}.`, () => setUi({ operatingSource: 'reoc', operatingSourceExplicit: true }))} />}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {([
             ['edit-2', 'Edit', () => startForm('edit', toDraft(p, v), { profileId: p.id, versionId: v.id, expectedRevision: rev }, p.versions.length), `edit-${v.id}`],
@@ -159,19 +167,21 @@ export function ProfileManager({ startNewTrigger = false }: { startNewTrigger?: 
   return (
     <View testID="profile-manager">
       <SectionHeading title="Operating profiles" detail="Your operator's manual limits and aircraft, grouped by operator / ReOC. Stored only on this device." />
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open, disabled: busy || !!editing }} accessibilityLabel={open ? 'Hide operating profiles' : 'Manage operating profiles'}
-        testID="toggle-profiles" disabled={busy || !!editing} onPress={() => setOpen(!open)}
-        style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderLeftWidth: 8, borderLeftColor: c.ink, padding: 12, marginBottom: 12 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>ACTIVE REOC PROFILE</Text>
-          <Text style={{ color: c.foreground, fontSize: ui.fs(17), fontWeight: '800' }}>
-            {!hydrated ? 'Loading' : readBlocked ? 'Profiles could not load' : active ? `${active.profile.reoc} · ${active.profile.name} · version ${active.version.label}` : 'None selected'}
-          </Text>
-        </View>
-        <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(18), textTransform: 'uppercase' }}>{open ? 'Hide' : 'Manage'}</Text>
-        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={24} color={c.foreground} />
-      </Pressable>
-      {open ? (
+      {!alwaysOpen ? (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open, disabled: busy || !!editing }} accessibilityLabel={open ? 'Hide operating profiles' : 'Manage operating profiles'}
+          testID="toggle-profiles" disabled={busy || !!editing} onPress={() => setOpen(!open)}
+          style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderLeftWidth: 8, borderLeftColor: c.ink, padding: 12, marginBottom: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>ACTIVE REOC PROFILE</Text>
+            <Text style={{ color: c.foreground, fontSize: ui.fs(17), fontWeight: '800' }}>
+              {!hydrated ? 'Loading' : readBlocked ? 'Profiles could not load' : active ? `${active.profile.reoc} · ${active.profile.name} · version ${active.version.label}` : 'None selected'}
+            </Text>
+          </View>
+          <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(18), textTransform: 'uppercase' }}>{open ? 'Hide' : 'Manage'}</Text>
+          <Feather name={open ? 'chevron-up' : 'chevron-down'} size={24} color={c.foreground} />
+        </Pressable>
+      ) : null}
+      {alwaysOpen || open ? (
         <View>
           <Badge tone="warning">OPERATOR-CONFIGURED · UNVERIFIED</Badge>
           <View style={{ height: 8 }} />

@@ -22,7 +22,7 @@ export const CASA_BASICS = {
     'Not over or near emergency operations',
     'Over 250 g: not within 5.5 km (3 NM) of a controlled airport, or in its runway approach and departure paths (up to 7 km; max 90 m between 7 km and 8.5 km)',
     '250 g or less: up to 45 m within 5.5 km of a controlled airport, but not over or in runway approach and departure paths and not within the airport boundary',
-    'Non-controlled airports (within 5.5 km) and helicopter landing sites (within 1.4 km): watch for aircraft; restricted airspace may also apply',
+    'Non-controlled airports (within 5.5 km) and helicopter landing sites (within 1.4 km): you can fly there, but if you become aware of a crewed aircraft, do not launch, move clear of its path and land as soon as you safely can.',
   ] as readonly string[],
   crewedAircraftNearby:
     'Do not launch. If you are flying, move clear of its path and land as soon as you safely can.',

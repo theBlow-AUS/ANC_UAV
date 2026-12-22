@@ -27,11 +27,11 @@ The app starts neutrally with three user-chosen operating sources: **Recreationa
 
 **How to apply:** Start new installs on Recreational with zero profiles and zero preset aircraft; start "New profile" blank; keep Demo ReOC strictly outside saved profile/ReOC stores; preserve existing user profiles and saved frequencies without pack filtering.
 
-The user no longer wants a dedicated QRG tab: “Ditch the qrg tab and go with this design instead.” The current requested navigation order is Aviate, Navigate, Comms, Map, Tools, Settings.
+The user no longer wants a dedicated QRG tab or a separate Map tab. The five-tab navigation order is **Aviate, Navigate, Comms, Tools, Settings** (Map lives inside Navigate; `/map` redirects to `/navigate` and `/airport-frequencies` redirects to `/comms`). Tools and Settings use plain list rows that open dedicated full screens with Back and no fold-outs; tool entries persist in temporary session memory across screen navigation (NOTAM and MET text stays in memory only, with Clear).
 
-**Why:** The user explicitly superseded the earlier dedicated-QRG-tab requirement.
+**Why:** The user asked to reduce duplication and fold-out menus so a pilot in a paddock reaches any fact, tool, or control in one or two taps.
 
-**How to apply:** Preserve reference provenance and unverified-content warnings without keeping a QRG tab.
+**How to apply:** Keep five tabs, keep `PriorityRail` removed (single-line crew priority order on Aviate, Crew setting only in Settings → Display), keep each tool and Settings category on its own full screen without nested accordions, and preserve in-session tool inputs via `toolSessionStore`.
 
 Unverified data badges, caveats, and similar notices should be compact and visually secondary while remaining readable; keep critical safety wording visible.
 

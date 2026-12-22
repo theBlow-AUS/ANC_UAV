@@ -23,7 +23,8 @@
     "test:tools": "node --test scripts/test-tools.cjs",
     "test:manual-analysis": "node --test scripts/test-manual-analysis.cjs",
     "test:manual-profile": "node --test scripts/test-manual-profile.cjs",
-    "test:phase2": "node --test scripts/test-phase2.cjs"
+    "test:phase2": "node --test scripts/test-phase2.cjs",
+    "test:phase3": "node --test scripts/test-phase3.cjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

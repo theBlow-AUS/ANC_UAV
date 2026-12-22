@@ -206,14 +206,13 @@ export function resolveOperatingSource(input: {
   if (!profilesDoc || profilesDoc.profiles.length === 0) {
     return { source: 'recreational', showStarterNotice: false };
   }
-  const active = findVersion(profilesDoc, profilesDoc.activeVersionId);
-  if (active && !untouchedStarter) {
-    return { source: 'reoc', showStarterNotice: false };
-  }
   if (untouchedStarter) {
     return { source: 'recreational', showStarterNotice: !starterNoticeDismissed };
   }
-  return { source: 'recreational', showStarterNotice: false };
+  // If user-saved profiles exist (with or without an active version), stay on My ReOC
+  // so deleting or deselecting the active profile shows "No profile in use. Choose one."
+  // instead of silently falling back to Recreational.
+  return { source: 'reoc', showStarterNotice: false };
 }
 export function validateProfileDraft(d: ProfileDraft):
   { ok: true; value: { reoc: string; name: string; version: Omit<ProfileVersion, 'id'> } } |

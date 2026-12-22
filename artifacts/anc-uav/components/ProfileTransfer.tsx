@@ -15,6 +15,7 @@ import {
 import { planImport, type ProfilesDoc, type TransferProfile } from '@/lib/operating-profiles';
 import { pickProfileBackup, shareProfileBackup } from '@/lib/profile-transfer';
 import { profileStore } from '@/lib/profile-store';
+import { setUi } from '@/lib/ui-store';
 
 type Pending = {
   name: string;
@@ -87,6 +88,9 @@ export function ProfileTransfer({ doc, disabled, onDone }: { doc: ProfilesDoc | 
           activateKey: pending.activate,
         });
         if (!res.ok) { setError(res.error); return; }
+        if (pending.activate) {
+          setUi({ operatingSource: 'reoc', operatingSourceExplicit: true });
+        }
       }
       if (pending.importFrequencies && pending.agencyFrequencies.length > 0) {
         const freqRes = await agencyFrequencyStore.importEntries(pending.agencyFrequencies);

@@ -340,6 +340,8 @@ test('weather has no automatic retrieval path; placement and local reading stay 
   const navigate = fs.readFileSync(require.resolve('../app/(tabs)/navigate.tsx'), 'utf8');
   assert.doesNotMatch(navigate, /<MetBriefingExplainer/);
   const tools = fs.readFileSync(require.resolve('../app/(tabs)/tools.tsx'), 'utf8');
-  assert.match(tools, /<MetBriefingExplainer embedded/);
-  assert.match(tools, /<NotamExplainer embedded/);
+  assert.match(tools, /\/tool-met/);
+  assert.match(tools, /\/tool-notam/);
+  assert.match(fs.readFileSync(require.resolve('../app/tool-met.tsx'), 'utf8'), /<MetBriefingExplainer embedded/);
+  assert.match(fs.readFileSync(require.resolve('../app/tool-notam.tsx'), 'utf8'), /<NotamExplainer embedded/);
 });
