@@ -82,7 +82,8 @@ test('tools live as plain rows opening full screens in Tools, which precedes Set
   assert.ok(tabs.indexOf('name="navigate"') < tabs.indexOf('name="comms"'));
   assert.ok(tabs.indexOf('name="comms"') < tabs.indexOf('name="tools"'));
   assert.ok(tabs.indexOf('name="tools"') < tabs.indexOf('name="settings"'));
-  assert.match(tabs, /name="map"\s+options=\{\{\s*href:\s*null\s*\}\}/);
+  assert.doesNotMatch(tabs, /name="map"/, '/map must be a stack route, not a hidden tab');
+  assert.doesNotMatch(tabs, /name="library"/, '/library must be a stack route, not a hidden tab');
   assert.doesNotMatch(read('app/(tabs)/comms.tsx'), /NotamExplainer/);
   assert.doesNotMatch(read('app/(tabs)/navigate.tsx'), /MetBriefingExplainer|aerodromeComparison|windComparison|tempComparison/);
 });
@@ -157,7 +158,7 @@ test('map taps, GPS and measurement output remain outside disclosures on Navigat
   assert.match(navigate, /<OfflineMap/);
   assert.match(navigate, /testID="tap-origin-mode"/);
   assert.match(navigate, /testID="tap-destination-mode"/);
-  assert.match(navigate, /Use current location/);
+  assert.match(navigate, /testID="use-current-location"/);
   assert.match(navigate, /Initial true bearing/);
   assert.match(comms, /Assigned for this job/);
   assert.match(comms, /incidentFrequencies\.map/);
@@ -165,44 +166,34 @@ test('map taps, GPS and measurement output remain outside disclosures on Navigat
   assert.match(read('app/(tabs)/settings.tsx'), /ANC UAV does not place emergency calls/);
 });
 
-test('first Multi-Crew COM rail button selects crew-message view on Aviate; second still opens Comms', () => {
-  const navigations = [], ui = { crew: 'multi' };
-  const h = harness('components/PriorityRail.tsx', {
-    'expo-router': { router: { navigate: route => navigations.push(route) } },
-    '@/hooks/useUi': { useUi: () => ({ crew: ui.crew }) },
-    '@/lib/ui-store': { setUi: patch => Object.assign(ui, patch) },
-  });
-  let tree = h.render(h.exports.PriorityRail, { current: 'aviate' });
-  const steps = all(tree, n => n.type === 'Pressable' && /^Step \d:/.test(n.props.accessibilityLabel));
-  assert.equal(steps.length, 5);
-  tree = h.render(h.exports.PriorityRail, { current: 'comms' });
-  const commsSteps = all(tree, n => n.type === 'Pressable' && /^Step \d:/.test(n.props.accessibilityLabel));
-  assert.deepEqual(commsSteps.map(n => n.props.style.backgroundColor), ['white', 'white', 'white', 'yellow', 'white']);
-  tree = h.render(h.exports.PriorityRail, { current: 'aviate' });
-  const aviateSteps = all(tree, n => n.type === 'Pressable' && /^Step \d:/.test(n.props.accessibilityLabel));
-  assert.deepEqual(aviateSteps.map(n => n.props.style.backgroundColor), ['white', 'yellow', 'white', 'white', 'white']);
-  steps.splice(0, steps.length, ...aviateSteps);
-  steps[0].props.onPress();
-  assert.deepEqual(navigations[0], { pathname: '/', params: { internalComms: '1' } });
-  steps[3].props.onPress();
-  assert.equal(navigations[1], '/comms');
-  assert.match(read('app/(tabs)/index.tsx'), /Communicate internally, with your crew, constantly\./);
-  assert.doesNotMatch(read('app/(tabs)/index.tsx'), /CallButton|EMERGENCY/);
+test('PriorityRail is removed and Aviate keeps single-line crew priority order with Multi-Crew reminder action', () => {
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'components/PriorityRail.tsx')), false, 'PriorityRail.tsx should be deleted');
+  const aviate = read('app/(tabs)/index.tsx');
+  assert.match(aviate, /crew-priority-line/);
+  assert.match(aviate, /crew-reminder-toggle/);
+  assert.match(aviate, /Communicate internally, with your crew, constantly\./);
+  assert.doesNotMatch(aviate, /CallButton|EMERGENCY/);
 });
 
 test('crew-message route shows the banner on Aviate while leaving its aircraft content in place', () => {
   const h = harness('app/(tabs)/index.tsx', {
-    'expo-router': { router: { navigate() {}, setParams() {} }, useLocalSearchParams: () => ({ internalComms: '1' }) },
+    '@react-native-async-storage/async-storage': { default: { getItem: async () => null }, getItem: async () => null },
+    'expo-router': { router: { navigate() {}, setParams() {}, push() {} }, useLocalSearchParams: () => ({ crewMessage: '1' }) },
     '@/hooks/useUi': { useUi: () => ({ crew: 'multi', fs: n => n }) },
     '@/components/ActiveProfile': { ActiveProfile: 'ActiveProfile' },
-    '@/components/PriorityRail': { PriorityRail: 'PriorityRail' },
+    '@/components/ListRow': { ListRow: 'ListRow' },
     '@/components/SourceChooser': {
       DemoBanner: 'DemoBanner',
       SourceChooser: 'SourceChooser',
       useEffectiveOperatingSource: () => ({ source: 'recreational', showStarterNotice: false }),
+      useEffectiveViewMode: () => 'full',
     },
-    '@/components/UavWeather': { UavWeather: 'UavWeather' },
+    '@/components/SourceSheet': { SourceBar: 'SourceBar' },
+    '@/components/TrafficBar': { TrafficBar: 'TrafficBar' },
     '@/context/AppDataContext': { useAppData: () => ({ storageError: null, incidentFrequencies: [] }) },
+    '@/context/NavigationContext': { useNavigation: () => ({ sharedPosition: null }) },
+    '@/lib/location': { formatPositionSummary: () => null },
+    '@/lib/uav-weather': { parseWeatherCache: () => null, weatherAge: () => '', weatherHoursNow: () => [], windUnits: () => '', WEATHER_CACHE_KEY: 'k' },
     '@/lib/agency-frequencies': {
       AGENCY_FREQUENCY_TYPE_LABELS: {},
       formatFrequencySource: () => '',
@@ -216,7 +207,7 @@ test('crew-message route shows the banner on Aviate while leaving its aircraft c
   const tree = h.render(h.exports.default);
   assert.ok(all(tree, n => n.type === 'Text' && text(n).includes('Communicate internally, with your crew, constantly.')).length);
   assert.ok(all(tree, n => n.type === 'ActiveProfile').length);
-  assert.ok(all(tree, n => n.type === 'UavWeather').length);
+  assert.ok(field(tree, 'aviate-open-weather'), 'compact weather summary should link to /weather');
   assert.ok(field(tree, 'crew-priority-line'), 'single-line crew priority order should appear on Aviate');
 });
 

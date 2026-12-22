@@ -105,7 +105,21 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
       Panel: 'Panel',
       SectionHeading: 'SectionHeading',
     },
-    '../hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray' }) },
+    '../hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', destructive: 'red' }) },
+    '../context/NavigationContext': { useNavigation: () => ({ sharedPosition: null, setSharedPosition() {} }) },
+    '../lib/location': {
+      formatPositionSummary: p => ({ old: false, sourceLabel: 'GPS', coordsLabel: `${p.latitude}, ${p.longitude}`, accuracyLabel: p.accuracyM == null ? null : `±${Math.round(p.accuracyM)} m`, ageLabel: 'Just now', timeIso: p.capturedAt }),
+      isPositionOld: () => false,
+      requestOneTimeGpsPosition: async () => {
+        const granted = currentPermission?.granted ? currentPermission :
+          currentPermission?.status === 'denied' && !currentPermission.canAskAgain ? currentPermission :
+          await (async () => { requestPermissionCalls++; currentPermission = await permissionResponse(); return currentPermission; })();
+        if (!granted.granted) return { ok: false, error: 'Location permission denied. Enable it in device Settings to request local weather.', blockedInSettings: granted.status === 'denied' && !granted.canAskAgain };
+        locationCalls.push({ accuracy: 'high' });
+        const fix = await location();
+        return { ok: true, position: { latitude: fix.coords.latitude, longitude: fix.coords.longitude, source: 'gps', accuracyM: fix.coords.accuracy ?? null, capturedAt: new Date().toISOString() } };
+      },
+    },
     '../lib/uav-weather': weather,
   };
   const output = ts.transpileModule(fs.readFileSync(path.join(root, 'components/UavWeather.tsx'), 'utf8'), {

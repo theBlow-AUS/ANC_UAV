@@ -172,7 +172,7 @@ export function CommunityFrequencies() {
         <View style={{ flex: 1 }}><TextField label="Manual longitude" value={lon} onChangeText={setLon} placeholder="151.17700" keyboardType="numbers-and-punctuation" testID="community-lon" /></View>
       </View>
       <ActionButton label="Set manual origin" icon="map-pin" secondary onPress={commitManual} testID="community-set-origin" />
-      <ActionButton label="Open Map & Measure" icon="map" secondary onPress={() => router.navigate('/map')} />
+      <ActionButton label="Open Navigate" icon="compass" secondary onPress={() => router.navigate('/navigate')} />
       {originMsg ? <Text accessibilityLiveRegion="polite" style={{ color: c.foreground, fontWeight: '700', fontSize: ui.fs(13) }}>{originMsg}</Text> : null}
     </Panel>
 

@@ -7,6 +7,7 @@ export type TextScale = 1 | 1.15 | 1.3;
 export type DistanceUnit = 'km' | 'nm';
 export type Crew = 'solo' | 'multi';
 export type OperatingSource = 'recreational' | 'demo' | 'reoc';
+export type ViewMode = 'simple' | 'full';
 export type UiState = {
   theme: ThemeMode;
   text: TextScale;
@@ -17,11 +18,33 @@ export type UiState = {
   operatingSourceExplicit: boolean;
   hideDemo: boolean;
   starterNoticeDismissed: boolean;
+  viewMode: ViewMode;
+  viewModeExplicit: boolean;
+  existingInstall: boolean;
   hydrated: boolean;
   storageError: string | null;
 };
 
 const KEY = 'anc-uav.ui.v1';
+
+/**
+ * Resolve Simple vs Full view:
+ * - Once the user picks a view explicitly, keep it.
+ * - Existing installs (had saved UI settings before viewMode existed, or have saved profiles) start in Full.
+ * - Brand-new installs on Recreational start in Simple.
+ * - Demo and My ReOC start in Full.
+ */
+export function resolveViewMode(params: {
+  savedViewMode: ViewMode;
+  savedViewModeExplicit: boolean;
+  operatingSource: OperatingSource;
+  existingInstall: boolean;
+  hasSavedProfiles: boolean;
+}): ViewMode {
+  if (params.savedViewModeExplicit) return params.savedViewMode;
+  if (params.existingInstall || params.hasSavedProfiles) return 'full';
+  return params.operatingSource === 'recreational' ? 'simple' : 'full';
+}
 
 /** Dial string: optional leading +, digits and single spaces, 3 to 15 digits. */
 export function cleanDialString(input: string): string | null {
@@ -62,6 +85,14 @@ function sanitize(raw: unknown): Partial<UiState> {
   if (typeof r.operatingSourceExplicit === 'boolean') out.operatingSourceExplicit = r.operatingSourceExplicit;
   if (typeof r.hideDemo === 'boolean') out.hideDemo = r.hideDemo;
   if (typeof r.starterNoticeDismissed === 'boolean') out.starterNoticeDismissed = r.starterNoticeDismissed;
+  if (r.viewMode === 'simple' || r.viewMode === 'full') out.viewMode = r.viewMode;
+  if (typeof r.viewModeExplicit === 'boolean') out.viewModeExplicit = r.viewModeExplicit;
+  if (typeof r.existingInstall === 'boolean') {
+    out.existingInstall = r.existingInstall;
+  } else if (!('viewModeExplicit' in r)) {
+    // Saved doc from an older release before Simple/Full existed => existing install (starts in Full)
+    out.existingInstall = true;
+  }
   return out;
 }
 
@@ -75,6 +106,9 @@ let state: UiState = {
   operatingSourceExplicit: false,
   hideDemo: false,
   starterNoticeDismissed: false,
+  viewMode: 'simple',
+  viewModeExplicit: false,
+  existingInstall: false,
   hydrated: false,
   storageError: null,
 };
@@ -94,6 +128,9 @@ function persisted() {
     operatingSourceExplicit,
     hideDemo,
     starterNoticeDismissed,
+    viewMode,
+    viewModeExplicit,
+    existingInstall,
   } = state;
   return JSON.stringify({
     theme,
@@ -105,6 +142,9 @@ function persisted() {
     operatingSourceExplicit,
     hideDemo,
     starterNoticeDismissed,
+    viewMode,
+    viewModeExplicit,
+    existingInstall,
   });
 }
 
@@ -121,56 +161,40 @@ function persist() {
     });
 }
 
-AsyncStorage.getItem(KEY)
-  .then((v) => {
-    let saved: Partial<UiState> = {};
-    let error: string | null = null;
-    if (v) {
-      try { saved = sanitize(JSON.parse(v)); } catch { error = 'Saved preferences were unreadable. Defaults are in use.'; }
-    }
-    state = { ...state, ...saved, ...pending, hydrated: true, storageError: error };
-    state.contacts = sanitizeContacts(state.contacts);
-    const hadPending = Object.keys(pending).length > 0;
+export const uiReady = AsyncStorage.getItem(KEY)
+  .then((raw) => {
+    const parsed = raw ? JSON.parse(raw) : null;
+    const loaded = sanitize(parsed);
+    state = { ...state, ...loaded, ...pending, hydrated: true };
+    const hadLegacyEmergency = Array.isArray(parsed?.contacts) && parsed.contacts.some((c: unknown) =>
+      !!c && typeof c === 'object' && typeof (c as Contact).number === 'string' && isEmergencyDialString((c as Contact).number));
+    if (Object.keys(pending).length > 0 || hadLegacyEmergency) persist();
     pending = {};
     emit();
-    if (hadPending) persist();
   })
   .catch(() => {
-    state = { ...state, ...pending, hydrated: true, storageError: 'Saved preferences could not be opened. Defaults are in use.' };
+    state = {
+      ...state,
+      ...pending,
+      hydrated: true,
+      storageError: 'Saved preferences could not be read. Using default display settings for this session.',
+    };
     pending = {};
     emit();
   });
 
-export function setUi(
-  patch: Partial<
-    Pick<
-      UiState,
-      | 'theme'
-      | 'text'
-      | 'unit'
-      | 'crew'
-      | 'contacts'
-      | 'operatingSource'
-      | 'operatingSourceExplicit'
-      | 'hideDemo'
-      | 'starterNoticeDismissed'
-    >
-  >,
-) {
-  const clean = sanitize(patch);
-  if (clean.operatingSource && clean.operatingSourceExplicit === undefined) {
-    clean.operatingSourceExplicit = true;
-  }
-  if (clean.hideDemo && state.operatingSource === 'demo' && !clean.operatingSource) {
-    clean.operatingSource = 'recreational';
-    clean.operatingSourceExplicit = true;
-  }
-  state = { ...state, ...clean };
+export function setUi(patch: Partial<Omit<UiState, 'hydrated' | 'storageError'>>) {
+  const next = 'contacts' in patch ? { ...patch, contacts: sanitizeContacts(patch.contacts) } : patch;
+  if (!state.hydrated) pending = { ...pending, ...next };
+  state = { ...state, ...next };
   emit();
-  if (!state.hydrated) { pending = { ...pending, ...clean }; return; }
-  persist();
+  if (state.hydrated) persist();
 }
 
-export function useUiStore() {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => state, () => state);
+export function getUi(): UiState { return state; }
+
+export function useUiState(): UiState {
+  return useSyncExternalStore((cb) => { subs.add(cb); return () => subs.delete(cb); }, getUi, getUi);
 }
+
+export const useUiStore = useUiState;

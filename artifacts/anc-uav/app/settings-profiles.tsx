@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ActionButton, Panel, Screen } from '@/components/FieldKit';
+import { ProceduresManager } from '@/components/ProceduresManager';
 import { ProfileManager } from '@/components/ProfileManager';
 import { DemoBanner } from '@/components/SourceChooser';
 import { findVersion } from '@/lib/operating-profiles';
@@ -15,7 +16,7 @@ export default function SettingsProfilesScreen() {
   const linkedReoc = findLinkedReocRecord(reocState.doc, active?.profile.reoc);
 
   return (
-    <Screen title="Profiles and ReOC" eyebrow="Settings" back subtitle="Saved profiles, ReOC details, backup and import.">
+    <Screen title="Profiles and ReOC" eyebrow="Settings" back subtitle="Saved profiles, manual procedures, ReOC details, backup and import.">
       <DemoBanner />
       {linkedReoc ? (
         <Panel>
@@ -29,6 +30,7 @@ export default function SettingsProfilesScreen() {
         </Panel>
       ) : null}
       <ProfileManager alwaysOpen startNewTrigger={createProfile === '1'} />
+      <ProceduresManager />
     </Screen>
   );
 }

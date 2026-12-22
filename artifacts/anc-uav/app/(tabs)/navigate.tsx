@@ -1,25 +1,32 @@
+import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Platform, Text, View } from 'react-native';
-import { ActionButton, Badge, Panel, Screen, SectionHeading } from '@/components/FieldKit';
+import { Alert, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { CautionBar } from '@/components/CautionBar';
-import { OfflineMap } from '@/components/OfflineMap';
+import { ActionButton, Badge, DISPLAY, Panel, Screen } from '@/components/FieldKit';
 import { NearbyPlaces } from '@/components/NearbyPlaces';
+import { OfflineMap } from '@/components/OfflineMap';
 import { OfflineTileManager } from '@/components/OfflineTileManager';
 import { DemoBanner } from '@/components/SourceChooser';
-import { useColors } from '@/hooks/useColors';
+import { TrafficBar } from '@/components/TrafficBar';
 import { useNavigation } from '@/context/NavigationContext';
 import { useOpenAip } from '@/context/OpenAipContext';
+import { useColors } from '@/hooks/useColors';
+import { useUi } from '@/hooks/useUi';
 import { distanceKm, formatCoordinate, initialBearingDegrees, kmToNm, parseCoordinate, type Coordinate } from '@/lib/geo';
 import { formatPositionSummary, requestOneTimeGpsPosition } from '@/lib/location';
-import { insideBounds } from '@/lib/navigation';
 import type { TileBounds, TileLayerId } from '@/lib/map-tiles';
+import { insideBounds } from '@/lib/navigation';
+
+type NavDrawer = 'measure' | 'layers' | null;
 
 export default function NavigateScreen() {
   const colors = useColors();
+  const ui = useUi();
   const { active, sharedPosition, setSharedPosition } = useNavigation();
   const openAip = useOpenAip();
   const [tapTarget, setTapTarget] = useState<'origin' | 'destination'>('origin');
+  const [drawer, setDrawer] = useState<NavDrawer>('measure');
   const [originLatitude, setOriginLatitude] = useState('');
   const [originLongitude, setOriginLongitude] = useState('');
   const [destinationName, setDestinationName] = useState('');
@@ -58,10 +65,8 @@ export default function NavigateScreen() {
   const positionSummary = sharedPosition ? formatPositionSummary(sharedPosition, nowMs) : null;
 
   function chooseOriginFromMap(p: Coordinate) {
-    const lat = formatCoordinate(p.latitude);
-    const lon = formatCoordinate(p.longitude);
-    setOriginLatitude(lat);
-    setOriginLongitude(lon);
+    setOriginLatitude(formatCoordinate(p.latitude));
+    setOriginLongitude(formatCoordinate(p.longitude));
     setSharedPosition({
       latitude: p.latitude,
       longitude: p.longitude,
@@ -113,7 +118,7 @@ export default function NavigateScreen() {
   }
 
   return (
-    <Screen eyebrow="Position and map" title="Navigate">
+    <Screen eyebrow="Position and map" title="Navigate" footer={<TrafficBar />}>
       <DemoBanner />
       <CautionBar
         testID="navigate-map-caution"
@@ -121,20 +126,14 @@ export default function NavigateScreen() {
         detail="OpenStreetMap, topographic and satellite layers contact their named public map hosts directly when online; downloads are saved locally. No map requests go through Replit. OpenAIP airspace/frequency overlays are partial and not for primary navigation or flight planning."
       />
 
-      <Panel>
+      {/* Map takes most of the screen */}
+      <Panel style={{ marginBottom: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>{active.name}</Text>
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>{active.name}</Text>
           <Badge tone="warning">
             {mapLayer === 'openfreemap' ? 'OSM · REFERENCE' : mapLayer === 'topographic' ? 'TOPO · REFERENCE' : 'SATELLITE · DATED'}
           </Badge>
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <ActionButton label="Tap sets A" secondary={tapTarget !== 'origin'} onPress={() => setTapTarget('origin')} testID="tap-origin-mode" />
-          <ActionButton label="Tap sets B" secondary={tapTarget !== 'destination'} onPress={() => setTapTarget('destination')} testID="tap-destination-mode" />
-        </View>
-        <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-          Next tap sets {tapTarget === 'origin' ? 'point A' : 'point B'}.
-        </Text>
         <OfflineMap
           key={`${active.id}-${active.provenance.retrievedAt}`}
           pack={active}
@@ -148,93 +147,163 @@ export default function NavigateScreen() {
             if (openAip.visible) openAip.inspect(p);
             if (tapTarget === 'origin') {
               chooseOriginFromMap(p);
-              setTapTarget('destination');
             } else {
               chooseDestination(p);
             }
           }}
         />
-        {origin && !insideBounds(origin, active.bounds) ? (
-          <Text style={{ color: colors.destructive }}>
-            Point A is outside the displayed pack. Coordinate measurement still works; map coverage is unavailable there.
-          </Text>
-        ) : null}
-        {destination && !insideBounds(destination, active.bounds) ? (
-          <Text style={{ color: colors.destructive }}>Point B is outside the displayed map’s coverage.</Text>
-        ) : null}
-      </Panel>
-
-      <SectionHeading title="Shared position" detail="Used across Navigate, Comms lookup, and Tools when requested." />
-      <Panel>
         {positionSummary ? (
-          <View style={{ gap: 4, marginBottom: 6 }}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-              <Badge>{positionSummary.sourceLabel}</Badge>
-              {positionSummary.old ? <Badge tone="danger">OLD (&gt;10 MIN)</Badge> : <Badge tone="good">{positionSummary.ageLabel}</Badge>}
-            </View>
-            <Text selectable style={{ fontSize: 14, fontWeight: '800', color: colors.foreground }}>
-              {positionSummary.coordsLabel}
-            </Text>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
-              {positionSummary.accuracyLabel ? `${positionSummary.accuracyLabel} · ` : ''}
-              {positionSummary.ageLabel} · {positionSummary.timeIso}
-            </Text>
-          </View>
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '700' }} testID="shared-position-summary">
+            {positionSummary.sourceLabel} · {positionSummary.coordsLabel}
+            {positionSummary.accuracyLabel ? ` · ${positionSummary.accuracyLabel}` : ''} · {positionSummary.ageLabel}
+          </Text>
         ) : (
-          <Text style={{ fontSize: 13, color: colors.mutedForeground, marginBottom: 6 }}>
-            No shared position set yet. Tap Use current location or tap the map.
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
+            No position set. Tap My position or tap the map.
           </Text>
         )}
-        <ActionButton
-          label={gpsBusy ? 'Getting GPS…' : 'Use current location'}
-          icon="crosshair"
-          disabled={gpsBusy}
+      </Panel>
+
+      {/* Thumb-reach strip: My position, Measure, Layers */}
+      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }} testID="navigate-thumb-bar">
+        <Pressable
+          accessibilityRole="button"
           onPress={() => void useCurrentLocation()}
-          testID="navigate-use-gps"
-        />
-        {positionError ? (
-          <View style={{ gap: 8 }}>
-            <Text style={{ fontSize: 12, lineHeight: 18, color: colors.destructive }}>{positionError}</Text>
-            {blockedInSettings ? <ActionButton label="Open device settings" onPress={openDeviceSettings} secondary /> : null}
+          disabled={gpsBusy}
+          testID="use-current-location"
+          style={{
+            flex: 1,
+            minHeight: 56,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            backgroundColor: colors.signal,
+            borderWidth: 2,
+            borderColor: colors.ink,
+            paddingHorizontal: 6,
+          }}
+        >
+          <Feather name="crosshair" size={18} color={colors.onSignal} />
+          <Text style={{ color: colors.onSignal, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(15), textTransform: 'uppercase' }}>
+            {gpsBusy ? 'Locating…' : 'My position'}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setDrawer(drawer === 'measure' ? null : 'measure')}
+          testID="navigate-measure-toggle"
+          style={{
+            flex: 1,
+            minHeight: 56,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            backgroundColor: drawer === 'measure' ? colors.ink : colors.card,
+            borderWidth: 2,
+            borderColor: colors.ink,
+            paddingHorizontal: 6,
+          }}
+        >
+          <Feather name="compass" size={18} color={drawer === 'measure' ? colors.background : colors.foreground} />
+          <Text style={{ color: drawer === 'measure' ? colors.background : colors.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(15), textTransform: 'uppercase' }}>
+            Measure
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setDrawer(drawer === 'layers' ? null : 'layers')}
+          testID="navigate-layers-toggle"
+          style={{
+            flex: 1,
+            minHeight: 56,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            backgroundColor: drawer === 'layers' ? colors.ink : colors.card,
+            borderWidth: 2,
+            borderColor: colors.ink,
+            paddingHorizontal: 6,
+          }}
+        >
+          <Feather name="layers" size={18} color={drawer === 'layers' ? colors.background : colors.foreground} />
+          <Text style={{ color: drawer === 'layers' ? colors.background : colors.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(15), textTransform: 'uppercase' }}>
+            Layers
+          </Text>
+        </Pressable>
+      </View>
+
+      {positionError ? (
+        <Panel>
+          <Text style={{ color: colors.destructive, fontSize: ui.fs(14), fontWeight: '700' }}>{positionError}</Text>
+          {blockedInSettings && Platform.OS !== 'web' ? (
+            <ActionButton label="Open device Settings" icon="settings" secondary onPress={openDeviceSettings} />
+          ) : null}
+        </Panel>
+      ) : null}
+
+      {/* Measure drawer: km, NM and true bearing together */}
+      {drawer === 'measure' ? (
+        <Panel>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton label="Tap sets A" secondary={tapTarget !== 'origin'} onPress={() => setTapTarget('origin')} testID="tap-origin-mode" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton label="Tap sets B" secondary={tapTarget !== 'destination'} onPress={() => setTapTarget('destination')} testID="tap-destination-mode" />
+            </View>
           </View>
-        ) : null}
-      </Panel>
-
-      <SectionHeading title="Measure A to B" detail="Points A and B stay separate unless you choose From my position." />
-      <Panel>
-        <Text selectable style={{ color: colors.foreground }}>A: {origin ? `${originLatitude}, ${originLongitude}` : 'Not selected'}</Text>
-        <Text selectable style={{ color: colors.foreground }}>B: {destination ? `${destinationLatitude}, ${destinationLongitude}${destinationName ? ` · ${destinationName}` : ''}` : 'Not selected'}</Text>
-        {sharedPosition ? (
-          <ActionButton secondary icon="map-pin" label="Set A from my position" onPress={setAFromMyPosition} testID="navigate-a-from-shared" />
-        ) : null}
-        {measurement ? (
-          <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8, gap: 4 }}>
-            <Text style={{ fontSize: 26, fontWeight: '800', color: colors.foreground }}>
-              {measurement.kilometres.toFixed(2)} km · {kmToNm(measurement.kilometres).toFixed(2)} NM
+          {sharedPosition ? (
+            <ActionButton label="Set A from my position" icon="map-pin" secondary onPress={setAFromMyPosition} testID="set-a-from-position" />
+          ) : null}
+          {measurement ? (
+            <View style={{ borderTopWidth: 2, borderTopColor: colors.border, paddingTop: 8, gap: 4 }} testID="navigate-measurement">
+              <Text style={{ color: colors.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(24) }}>
+                {measurement.kilometres.toFixed(2)} km · {kmToNm(measurement.kilometres).toFixed(2)} NM · {Math.round(measurement.bearing)}° true
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
+                Initial true bearing · A {originLatitude}, {originLongitude} → B {destinationName || `${destinationLatitude}, ${destinationLongitude}`}
+              </Text>
+            </View>
+          ) : (
+            <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
+              Tap the map or use My position to set A and B. Distance (km & NM) and initial true bearing appear together here.
             </Text>
-            <Text style={{ fontSize: 14, color: colors.mutedForeground }}>
-              Initial true bearing: {measurement.kilometres < 0.001 ? 'undefined (coincident points)' : `${measurement.bearing.toFixed(0)}°`}
-              {destinationName ? ` to ${destinationName}` : ''}
+          )}
+          {origin && !insideBounds(origin, active.bounds) ? (
+            <Text style={{ color: colors.destructive, fontSize: ui.fs(14) }}>
+              Point A is outside the active navigation pack’s coverage bounds.
             </Text>
-          </View>
-        ) : null}
-        <ActionButton secondary icon="tool" label="Open distance & bearing tool" onPress={() => router.push('/tool-distance-bearing')} />
-      </Panel>
+          ) : null}
+        </Panel>
+      ) : null}
 
-      <SectionHeading title="Nearby aerodromes & localities" detail="Offline reference lookup · no complete coverage claimed" />
-      <NearbyPlaces onSelect={(p) => chooseDestination(p.position, p.name)} />
+      {/* Layers drawer */}
+      {drawer === 'layers' ? (
+        <View>
+          <OfflineTileManager
+            layer={mapLayer}
+            onLayerChange={setMapLayer}
+            satelliteDate={satelliteDate}
+            onSatelliteDateChange={setSatelliteDate}
+            currentBounds={visibleBounds}
+            initialBounds={active.bounds}
+            onFocusBounds={setFocusBounds}
+          />
+          <Panel>
+            <ActionButton
+              secondary
+              icon="database"
+              label="Manage packs & OpenAIP in Data and storage"
+              onPress={() => router.push('/settings-data')}
+            />
+          </Panel>
+        </View>
+      ) : null}
 
-      <SectionHeading title="Map layers" detail="Switch base layer or manage downloads in Settings → Data and storage" />
-      <OfflineTileManager
-        layer={mapLayer}
-        onLayerChange={setMapLayer}
-        satelliteDate={satelliteDate}
-        onSatelliteDateChange={setSatelliteDate}
-        currentBounds={visibleBounds}
-        initialBounds={active.bounds}
-        onFocusBounds={setFocusBounds}
-      />
-      <ActionButton secondary icon="database" label="Open Data and storage (packs & OpenAIP)" onPress={() => router.push('/settings-data')} />
+      {/* Nearby places under the map */}
+      <NearbyPlaces onSelect={(place) => chooseDestination(place.position, place.name)} />
     </Screen>
   );
 }

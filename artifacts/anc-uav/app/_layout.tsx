@@ -18,6 +18,10 @@ function RootLayoutNav() {
   return (
     <Stack screenOptions={{ headerShown: false, headerBackTitle: 'Back' }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="library" />
+      <Stack.Screen name="map" />
+      <Stack.Screen name="traffic" />
+      <Stack.Screen name="weather" />
       <Stack.Screen name="checklists" />
       <Stack.Screen name="accounts" />
       <Stack.Screen name="references" />

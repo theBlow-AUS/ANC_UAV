@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
 const settings = read('app/(tabs)/settings.tsx');
-const library = read('app/(tabs)/library.tsx');
+const library = read('app/library.tsx');
 const accounts = read('app/accounts.tsx');
 
 test('Settings and Library expose no Provider Access or secure-vault entry points', () => {

@@ -11,10 +11,12 @@ import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { formatMetres } from '@/lib/aircraft';
 import { blankProfileDraft, findVersion, toDraft, type OperatingProfile, type ProfileDraft, type ProfileVersion, type SaveTarget } from '@/lib/operating-profiles';
+import { PROCEDURE_SITUATION_LABELS, flightProcedureStore, useFlightProcedures, type FlightProcedureEntry } from '@/lib/flight-procedures';
 import { profileStore, useProfiles, type ProfileResult } from '@/lib/profile-store';
 import { setUi } from '@/lib/ui-store';
 
-type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number };
+type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number; sourceVersionId?: string };
+type CarryOverState = { profileId: string; newVersionId: string; newVersionLabel: string; candidates: FlightProcedureEntry[]; selected: Record<string, boolean> } | null;
 type Confirm = { kind: 'version' | 'profile'; id: string } | null;
 
 /** Settings: operating profiles grouped by operator / ReOC. One open form at a time; list actions lock while editing or busy. */
@@ -28,10 +30,12 @@ export function ProfileManager({
   const c = useColors();
   const ui = useUi();
   const { doc, hydrated, readBlocked, error } = useProfiles();
+  const procedures = useFlightProcedures();
   const [open, setOpen] = useState(alwaysOpen || startNewTrigger);
   const [showExample, setShowExample] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [carryOver, setCarryOver] = useState<CarryOverState>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -151,7 +155,11 @@ export function ProfileManager({
           <View style={{ paddingHorizontal: 10, paddingBottom: 4 }}>
             {p.versions.map((v) => versionRow(p, v))}
             <ActionButton secondary icon="plus" label="Add new version" disabled={locked} testID={`add-version-${p.id}`}
-              onPress={() => startForm('version', { ...toDraft(p, p.versions[p.versions.length - 1]), label: '' }, { profileId: p.id, expectedRevision: rev }, p.versions.length)} />
+              onPress={() => {
+                const prev = p.versions[p.versions.length - 1];
+                setConfirm(null); setFailure(null); setNotice(null);
+                setEditing({ key: Date.now(), mode: 'version', draft: { ...toDraft(p, prev), label: '' }, target: { profileId: p.id, expectedRevision: rev }, versionCount: p.versions.length, sourceVersionId: prev?.id });
+              }} />
             <ActionButton secondary icon="trash-2" label="Delete whole profile" disabled={locked} testID={`delete-profile-${p.id}`}
               onPress={() => setConfirm(confirm?.kind === 'profile' && confirm.id === p.id ? null : { kind: 'profile', id: p.id })} />
             {confirm?.kind === 'profile' && confirm.id === p.id ? confirmBox(
@@ -195,7 +203,71 @@ export function ProfileManager({
           {notice && !failure ? <Text accessibilityRole="alert" style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800', marginBottom: 10 }}>{notice}</Text> : null}
           {editing ? (
             <ProfileForm key={editing.key} mode={editing.mode} initial={editing.draft} target={editing.target} reocOptions={reocs} versionCount={editing.versionCount}
-              onSaved={(m) => { setEditing(null); setNotice(m); }} onCancel={() => setEditing(null)} />
+              onSaved={(m) => {
+                const prevEditing = editing;
+                setEditing(null);
+                setNotice(m);
+                if (prevEditing.mode === 'version' && prevEditing.target?.profileId && prevEditing.sourceVersionId) {
+                  const updatedDoc = profileStore.get().doc;
+                  const updatedProfile = updatedDoc?.profiles.find((p) => p.id === prevEditing.target?.profileId);
+                  const newest = updatedProfile?.versions[updatedProfile.versions.length - 1];
+                  const candidates = procedures.entries.filter(
+                    (e) => e.profileId === prevEditing.target?.profileId && e.versionId === prevEditing.sourceVersionId,
+                  );
+                  if (newest && candidates.length > 0) {
+                    setCarryOver({
+                      profileId: prevEditing.target.profileId,
+                      newVersionId: newest.id,
+                      newVersionLabel: newest.label,
+                      candidates,
+                      selected: Object.fromEntries(candidates.map((e) => [e.id, false])),
+                    });
+                  }
+                }
+              }} onCancel={() => setEditing(null)} />
+          ) : carryOver ? (
+            <Panel>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
+                Carry procedures over to version {carryOver.newVersionLabel}?
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>
+                Select each manual procedure you want to copy to the new version. Nothing is copied automatically.
+              </Text>
+              {carryOver.candidates.map((entry) => {
+                const checked = Boolean(carryOver.selected[entry.id]);
+                return (
+                  <Pressable
+                    key={entry.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked }}
+                    onPress={() => setCarryOver({ ...carryOver, selected: { ...carryOver.selected, [entry.id]: !checked } })}
+                    style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}
+                  >
+                    <Badge tone={checked ? 'good' : 'muted'}>{checked ? 'COPY' : 'SKIP'}</Badge>
+                    <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
+                      {PROCEDURE_SITUATION_LABELS[entry.situation]} ({entry.operationType}) — {entry.document || 'Manual'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    label="Carry selected"
+                    onPress={async () => {
+                      const ids = Object.entries(carryOver.selected).filter(([, v]) => v).map(([k]) => k);
+                      const res = await flightProcedureStore.carryOver(ids, carryOver.newVersionId, carryOver.newVersionLabel);
+                      setCarryOver(null);
+                      if (res.ok) setNotice(`Carried ${res.count} procedure${res.count === 1 ? '' : 's'} to version ${carryOver.newVersionLabel}.`);
+                      else setFailure(res.error);
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton secondary label="Skip all" onPress={() => setCarryOver(null)} />
+                </View>
+              </View>
+            </Panel>
           ) : (
             <>
               <ActionButton icon="plus" label="New profile" disabled={locked} testID="new-profile"

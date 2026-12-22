@@ -5,7 +5,7 @@ import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { resolveOperatingSource, STARTER_NOTICE_TEXT } from '@/lib/operating-profiles';
 import { useProfiles } from '@/lib/profile-store';
-import { setUi, type OperatingSource } from '@/lib/ui-store';
+import { resolveViewMode, setUi, type OperatingSource, type ViewMode } from '@/lib/ui-store';
 
 export function useEffectiveOperatingSource() {
   const ui = useUi();
@@ -16,6 +16,19 @@ export function useEffectiveOperatingSource() {
     savedExplicit: ui.operatingSourceExplicit,
     hideDemo: ui.hideDemo,
     starterNoticeDismissed: ui.starterNoticeDismissed,
+  });
+}
+
+export function useEffectiveViewMode(): ViewMode {
+  const ui = useUi();
+  const profiles = useProfiles();
+  const { source } = useEffectiveOperatingSource();
+  return resolveViewMode({
+    savedViewMode: ui.viewMode,
+    savedViewModeExplicit: ui.viewModeExplicit,
+    operatingSource: source,
+    existingInstall: ui.existingInstall,
+    hasSavedProfiles: (profiles.doc?.profiles.length ?? 0) > 0,
   });
 }
 

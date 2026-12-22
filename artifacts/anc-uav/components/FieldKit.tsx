@@ -21,16 +21,16 @@ function Notch({ size = 16 }: { size?: number }) {
   return <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, width: 0, height: 0, borderTopWidth: size, borderLeftWidth: size, borderTopColor: c.background, borderLeftColor: 'transparent' }} />;
 }
 
-export function Screen({ title, subtitle, eyebrow, back = false, children }: {
-  title: string; subtitle?: string; eyebrow?: string; back?: boolean; children: ReactNode;
+export function Screen({ title, subtitle, eyebrow, back = false, footer, children }: {
+  title: string; subtitle?: string; eyebrow?: string; back?: boolean; footer?: ReactNode; children: ReactNode;
 }) {
   const c = useColors();
   const ui = useUi();
   const insets = useSafeAreaInsets();
-  return (
+  const scroll = (
     <KeyboardAwareScrollViewCompat
       style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{ paddingTop: Platform.OS === 'web' ? Math.max(67, insets.top + 12) : insets.top + 12, paddingBottom: Platform.OS === 'web' ? 40 : Math.max(28, insets.bottom + 12), paddingHorizontal: ui.tablet ? 28 : 14, alignItems: 'center' }}
+      contentContainerStyle={{ paddingTop: Platform.OS === 'web' ? Math.max(18, insets.top + 12) : insets.top + 12, paddingBottom: Platform.OS === 'web' ? 28 : Math.max(24, insets.bottom + 12), paddingHorizontal: ui.tablet ? 28 : 14, alignItems: 'center' }}
       bottomOffset={24}
       keyboardShouldPersistTaps="handled"
     >
@@ -48,11 +48,11 @@ export function Screen({ title, subtitle, eyebrow, back = false, children }: {
                 {eyebrow ?? 'ANC UAV'}
               </Text>
             </View>
-            <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 56 : 46), lineHeight: Math.ceil(ui.fs(ui.tablet ? 56 : 46) * 1.2) }]}>{title}</Text>
-            {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(16), fontWeight: '700' }}>{subtitle}</Text> : null}
+            <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 48 : 38), lineHeight: Math.ceil(ui.fs(ui.tablet ? 48 : 38) * 1.15) }]}>{title}</Text>
+            {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{subtitle}</Text> : null}
           </View>
           {back ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Go back" testID="back-button" onPress={() => router.back()}
+            <Pressable accessibilityRole="button" accessibilityLabel="Go back" testID="back-button" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
               style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: c.ink }}>
               <Feather name="arrow-left" size={24} color={c.foreground} />
             </Pressable>
@@ -61,6 +61,13 @@ export function Screen({ title, subtitle, eyebrow, back = false, children }: {
         {children}
       </View>
     </KeyboardAwareScrollViewCompat>
+  );
+  if (!footer) return scroll;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      {scroll}
+      {footer}
+    </View>
   );
 }
 

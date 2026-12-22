@@ -1,155 +1,195 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, DISPLAY, Panel, Screen } from '@/components/FieldKit';
+import { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { ActiveProfile } from '@/components/ActiveProfile';
 import { CautionBar } from '@/components/CautionBar';
-import { DemoBanner, SourceChooser, useEffectiveOperatingSource } from '@/components/SourceChooser';
+import { ActionButton, Panel, Screen } from '@/components/FieldKit';
+import { ListRow } from '@/components/ListRow';
+import { DemoBanner, useEffectiveOperatingSource, useEffectiveViewMode } from '@/components/SourceChooser';
+import { SourceBar } from '@/components/SourceSheet';
+import { TrafficBar } from '@/components/TrafficBar';
 import { useAppData } from '@/context/AppDataContext';
+import { useNavigation } from '@/context/NavigationContext';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import {
-  AGENCY_FREQUENCY_TYPE_LABELS,
-  formatFrequencySource,
   formatFrequencyValue,
   selectAviateFrequencies,
   useAgencyFrequencies,
 } from '@/lib/agency-frequencies';
+import { formatPositionSummary } from '@/lib/location';
 import { findVersion } from '@/lib/operating-profiles';
 import { useProfiles } from '@/lib/profile-store';
-import { UavWeather } from '@/components/UavWeather';
+import {
+  parseWeatherCache,
+  weatherAge,
+  weatherHoursNow,
+  windUnits,
+  WEATHER_CACHE_KEY,
+  type WeatherSnapshot,
+} from '@/lib/uav-weather';
 
 export default function AviateScreen() {
-  const ui = useUi();
   const c = useColors();
-  const { internalComms } = useLocalSearchParams<{ internalComms?: string }>();
-  const [crewReminderOpen, setCrewReminderOpen] = useState(internalComms === '1');
-  const crewComms = ui.crew === 'multi' && (crewReminderOpen || internalComms === '1');
-  const { storageError, incidentFrequencies } = useAppData();
+  const ui = useUi();
+  const { crewMessage } = useLocalSearchParams<{ crewMessage?: string }>();
+  const { incidentFrequencies } = useAppData();
+  const { sharedPosition } = useNavigation();
   const { doc } = useProfiles();
   const { entries: standingFrequencies } = useAgencyFrequencies();
   const { source } = useEffectiveOperatingSource();
+  const viewMode = useEffectiveViewMode();
+  const [showCrewNotice, setShowCrewNotice] = useState(crewMessage === '1');
+  const [weatherSnapshot, setWeatherSnapshot] = useState<WeatherSnapshot | null>(null);
+  const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
-    if (ui.crew !== 'multi') {
-      setCrewReminderOpen(false);
-      if (internalComms) router.setParams({ internalComms: undefined });
-    }
-  }, [ui.crew, internalComms]);
+    if (crewMessage === '1') setShowCrewNotice(true);
+  }, [crewMessage]);
 
-  const activeOperator = source === 'reoc' ? findVersion(doc, doc?.activeVersionId ?? null)?.profile.reoc ?? null : null;
-  const { topAssigned, topStanding, moreCount } = useMemo(
-    () => selectAviateFrequencies(incidentFrequencies, standingFrequencies, activeOperator),
-    [incidentFrequencies, standingFrequencies, activeOperator],
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(WEATHER_CACHE_KEY)
+      .then((raw) => {
+        if (!active || !raw) return;
+        setWeatherSnapshot(parseWeatherCache(JSON.parse(raw)));
+      })
+      .catch(() => {});
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const activeProfile = findVersion(doc, doc?.activeVersionId ?? null);
+  const activeOperator = source === 'reoc' ? (activeProfile?.profile.reoc ?? null) : null;
+  const { topAssigned, topStanding, moreCount } = selectAviateFrequencies(
+    incidentFrequencies,
+    standingFrequencies,
+    activeOperator,
   );
 
-  const priorityOrderLine =
+  const posSummary = sharedPosition ? formatPositionSummary(sharedPosition, now) : null;
+  const positionStatus = posSummary
+    ? `${posSummary.sourceLabel} · ${posSummary.coordsLabel} · ${posSummary.ageLabel}`
+    : 'Not set';
+
+  const currentWeatherHour = weatherSnapshot
+    ? weatherHoursNow(weatherSnapshot, now).find((h) => Date.parse(h.time) <= now) ?? null
+    : null;
+  const weatherStatus = weatherSnapshot
+    ? `${currentWeatherHour ? `10 m ${windUnits(currentWeatherHour.wind_speed_10m)}` : 'Saved forecast'} · ${weatherAge(weatherSnapshot, now)}`
+    : 'Not set';
+
+  const frequencyStatus = topAssigned
+    ? `${topAssigned.frequencyMHz} MHz · ${topAssigned.incident}${moreCount > 0 ? ` (+${moreCount} more)` : ''}`
+    : topStanding
+      ? `${formatFrequencyValue(topStanding)} · ${topStanding.name}${moreCount > 0 ? ` (+${moreCount} more)` : ''}`
+      : 'Not set — No agency frequency for this profile';
+
+  const priorityLine =
     ui.crew === 'multi'
-      ? 'Priority (Multi-crew): Communicate internally · Aviate · Navigate · Communicate · Administrate'
+      ? 'Priority (Multi-crew): Communicate · Aviate · Navigate · Communicate · Administrate'
       : 'Priority (Solo): Aviate · Navigate · Communicate · Administrate';
 
   return (
-    <Screen eyebrow="Aviate the aircraft first · UAV / RPAS" title="Aviate">
+    <Screen eyebrow="Aviate the aircraft first · UAV / RPAS" title="Aviate" footer={<TrafficBar />}>
       <DemoBanner />
-      <Text
-        testID="crew-priority-line"
-        style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '800', marginBottom: 10 }}
-      >
-        {priorityOrderLine}
-      </Text>
 
-      {ui.crew === 'multi' ? (
-        <ActionButton
-          secondary={!crewComms}
-          icon="users"
-          testID="multi-crew-comms-reminder"
-          label={crewComms ? 'Hide internal crew comms reminder' : 'Internal crew comms reminder'}
-          onPress={() => {
-            const next = !crewComms;
-            setCrewReminderOpen(next);
-            router.setParams({ internalComms: next ? '1' : undefined });
-          }}
-        />
-      ) : null}
+      {/* 1. Source bar (opens Source sheet) */}
+      <SourceBar />
 
-      {crewComms ? (
-        <View
-          accessibilityRole="text"
-          style={{
-            width: '100%',
-            minHeight: 72,
-            justifyContent: 'center',
-            padding: 16,
-            marginBottom: 12,
-            backgroundColor: c.signal,
-            borderLeftWidth: 8,
-            borderLeftColor: c.ink,
-          }}
-        >
-          <Text style={{ color: c.onSignal, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(20), lineHeight: ui.fs(25) }}>
+      {/* Single-line crew priority order + multi-crew reminder action */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
+        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }} testID="crew-priority-line">
+          {priorityLine}
+        </Text>
+        {ui.crew === 'multi' ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowCrewNotice((v) => !v)}
+            testID="crew-reminder-toggle"
+            style={{ minHeight: 48, paddingHorizontal: 10, justifyContent: 'center', borderWidth: 2, borderColor: c.ink, backgroundColor: c.card }}
+          >
+            <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>Crew comms</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {ui.crew === 'multi' && showCrewNotice ? (
+        <Panel style={{ marginBottom: 8 }}>
+          <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
             Communicate internally, with your crew, constantly.
           </Text>
-        </View>
+          <ActionButton
+            secondary
+            label="Dismiss"
+            onPress={() => {
+              setShowCrewNotice(false);
+              router.setParams({ crewMessage: undefined });
+            }}
+          />
+        </Panel>
       ) : null}
 
-      {storageError ? <Callout title="Local storage issue" tone="danger">{storageError}</Callout> : null}
-      {ui.storageError ? <Callout title="Preferences not saved" tone="danger">{ui.storageError}</Callout> : null}
-      <SourceChooser />
-      <ActiveProfile />
-
-      <Panel>
-        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '800', textTransform: 'uppercase' }}>
-          Recorded frequencies
-        </Text>
-        {topAssigned ? (
-          <View style={{ gap: 4 }}>
-            <Badge tone="warning">ASSIGNED FOR THIS JOB</Badge>
-            <Text style={{ color: c.foreground, fontSize: ui.fs(17), fontWeight: '800' }}>
-              {`${topAssigned.frequencyMHz} MHz · ${topAssigned.incident}${topAssigned.sector ? ` (${topAssigned.sector})` : ''}`}
-            </Text>
-            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }}>
-              {`Entered by you · assigned by: ${topAssigned.assignedBy || 'not recorded'}`}
-            </Text>
-          </View>
-        ) : null}
-        {topStanding ? (
-          <View style={{ gap: 4, borderTopWidth: topAssigned ? 1 : 0, borderTopColor: c.border, paddingTop: topAssigned ? 8 : 0 }}>
-            <Badge tone="muted">STANDING AGENCY FREQUENCY</Badge>
-            <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
-              {`${topStanding.name} · ${formatFrequencyValue(topStanding)} (${AGENCY_FREQUENCY_TYPE_LABELS[topStanding.type]})`}
-            </Text>
-            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }}>
-              {formatFrequencySource(topStanding)}
-            </Text>
-          </View>
-        ) : (
-          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
-            No agency frequency for this profile.
-          </Text>
-        )}
-        {moreCount > 0 ? (
-          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '700' }}>
-            {`+${moreCount} more recorded ${moreCount === 1 ? 'frequency' : 'frequencies'} in Comms.`}
-          </Text>
-        ) : null}
-        <ActionButton secondary icon="radio" label="Open frequencies in Comms" onPress={() => router.navigate('/comms')} />
-      </Panel>
-
-      <UavWeather />
-      {source !== 'recreational' ? (
-        <ActionButton secondary icon="radio" label="Sample traffic call wording" onPress={() => router.navigate({ pathname: '/comms', params: { sc: 'air' } })} />
-      ) : null}
       <CautionBar
         testID="aviate-caution"
-        summary="Reference only — missing data does not mean clear."
-        detail={
-          source === 'recreational'
-            ? 'Recreational mode shows a summary of CASA basic rules. Rules change and local restrictions may apply. Check a CASA-verified drone safety app before flying.'
-            : source === 'demo'
-              ? 'Demo ReOC shows an invented example operator only. Never fly using demo values.'
-              : 'Limits and aircraft distances come from the operating profile version selected in Settings. They are entered by an operator, not verified by this app, and do not authorise a flight. Confirm against your current operations manual and aircraft documentation.'
+        summary={
+          viewMode === 'simple'
+            ? 'Reference summary only — missing data does not mean clear airspace.'
+            : 'Unverified reference — missing data does not mean clear.'
         }
+        detail="Check current CASA rules, NOTAMs, weather, and your approved operator manual before flight. No status row below indicates ready, safe, clear, or go."
       />
+
+      {/* 2. Limits & aircraft distances */}
+      <ActiveProfile />
+
+      {/* 3. Status rows: Position, Weather, Frequency (never ready/safe/clear/go/green tick) */}
+      <View style={{ marginBottom: 8 }} testID="aviate-status-rows">
+        <ListRow
+          title="Position"
+          value={positionStatus}
+          icon="compass"
+          testID="status-row-position"
+          onPress={() => router.navigate('/navigate')}
+        />
+        <ListRow
+          title="Weather"
+          value={weatherStatus}
+          icon="cloud"
+          testID="status-row-weather"
+          onPress={() => router.push('/weather')}
+        />
+        <ListRow
+          title="Frequency"
+          value={frequencyStatus}
+          icon="radio"
+          testID="status-row-frequency"
+          onPress={() => router.navigate('/comms')}
+        />
+      </View>
+
+      {/* 4. Compact Weather summary linking to full Weather screen */}
+      <Panel style={{ marginBottom: 8 }}>
+        <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
+          Weather summary · Open-Meteo (non-commercial)
+        </Text>
+        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(20) }}>
+          {currentWeatherHour
+            ? `10 m: ${windUnits(currentWeatherHour.wind_speed_10m)} · Gust: ${windUnits(currentWeatherHour.wind_gusts_10m)} · 120 m: ${windUnits(currentWeatherHour.wind_speed_120m)} (${weatherAge(weatherSnapshot!, now)})`
+            : 'No saved model forecast yet. Open Weather to review non-commercial Open-Meteo terms and refresh.'}
+        </Text>
+        <ActionButton
+          secondary
+          icon="cloud"
+          label="Open full forecast & Refresh (non-commercial)"
+          onPress={() => router.push('/weather')}
+          testID="aviate-open-weather"
+        />
+      </Panel>
     </Screen>
   );
 }

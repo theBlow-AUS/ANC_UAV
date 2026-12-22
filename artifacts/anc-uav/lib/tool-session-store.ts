@@ -1,56 +1,74 @@
 import { useSyncExternalStore } from 'react';
-import type { AeroType } from './airspace';
+import type { DistanceUnit } from './ui-store';
 
-/**
- * Session-only in-memory store for tool inputs so entries survive leaving a tool screen
- * and returning in the same session. Never persisted to disk (NOTAM/MET text stays in memory only).
- */
+export type CommsTabMode = 'scripts' | 'frequencies';
+export type AeroType = 'tower' | 'unc';
+
 export type ToolSessionState = {
   notamInput: string;
   metInput: string;
   distanceInput: string;
-  distanceUnit: 'km' | 'nm';
+  distanceUnit: DistanceUnit;
   coordALat: string;
   coordALon: string;
   coordBLat: string;
   coordBLon: string;
+  coordDestName: string;
   coordOriginLabel: string | null;
   aerodromeType: AeroType;
+  aerodromeUnit: DistanceUnit;
   aerodromeInput: string;
   windLimit: string;
   windCurrent: string;
+  commsTab: CommsTabMode;
+  commsScriptId: string | null;
 };
 
 const INITIAL_STATE: ToolSessionState = {
   notamInput: '',
   metInput: '',
-  distanceInput: '',
+  distanceInput: '5.5',
   distanceUnit: 'km',
   coordALat: '',
   coordALon: '',
   coordBLat: '',
   coordBLon: '',
-  coordOriginLabel: null,
+  coordDestName: '',
+  coordOriginLabel: '',
   aerodromeType: 'tower',
+  aerodromeUnit: 'km',
   aerodromeInput: '',
   windLimit: '',
   windCurrent: '',
+  commsTab: 'frequencies',
+  commsScriptId: null,
 };
 
-export function createToolSessionStore() {
-  let state: ToolSessionState = { ...INITIAL_STATE };
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((fn) => fn());
+/**
+ * In-memory session store for Tools and Comms UI state.
+ * Entries survive leaving a screen and returning during the same app session,
+ * and are never persisted to AsyncStorage (NOTAM/MET text stays in memory only).
+ */
+export function createToolSessionStore(initial: Partial<ToolSessionState> = {}) {
+  let state: ToolSessionState = { ...INITIAL_STATE, ...initial };
+  const subs = new Set<() => void>();
+  const emit = () => subs.forEach((fn) => fn());
 
   return {
-    get: () => state,
-    subscribe: (fn: () => void) => {
-      listeners.add(fn);
-      return () => {
-        listeners.delete(fn);
-      };
+    get: (): ToolSessionState => state,
+    subscribe(fn: () => void) {
+      subs.add(fn);
+      return () => { subs.delete(fn); };
     },
     patch(update: Partial<ToolSessionState>) {
+      let changed = false;
+      for (const k of Object.keys(update) as (keyof ToolSessionState)[]) {
+        if (state[k] !== update[k]) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return;
       state = { ...state, ...update };
       emit();
     },
@@ -64,9 +82,5 @@ export function createToolSessionStore() {
 export const toolSessionStore = createToolSessionStore();
 
 export function useToolSession(): ToolSessionState {
-  return useSyncExternalStore(
-    toolSessionStore.subscribe,
-    toolSessionStore.get,
-    toolSessionStore.get,
-  );
+  return useSyncExternalStore(toolSessionStore.subscribe, toolSessionStore.get, toolSessionStore.get);
 }

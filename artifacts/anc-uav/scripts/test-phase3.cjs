@@ -229,7 +229,7 @@ test('Part A.7: CASA non-controlled airport and HLS rule matches exact verified 
 // --- PART B TESTS ---
 
 test('Part B: /map redirects to /navigate and /airport-frequencies redirects to /comms while preserving params', () => {
-  const mapRedirect = fs.readFileSync(path.join(root, 'app/(tabs)/map.tsx'), 'utf8');
+  const mapRedirect = fs.readFileSync(path.join(root, 'app/map.tsx'), 'utf8');
   assert.match(mapRedirect, /useLocalSearchParams/);
   assert.match(mapRedirect, /<Redirect\s+href=\{\{\s*pathname:\s*'\/navigate',\s*params\s*\}\}\s*\/>/);
 
