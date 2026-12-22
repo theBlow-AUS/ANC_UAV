@@ -24,6 +24,15 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
   let mounted = false;
   const values = new Map(Object.entries(storageValues));
   const storageCalls = [];
+  const storageFailures = new Map();
+  const maybeFailStorage = (operation, key) => {
+    const id = `${operation}:${key}`;
+    const remaining = storageFailures.get(id) ?? 0;
+    if (remaining > 0) {
+      storageFailures.set(id, remaining - 1);
+      throw new Error(`Simulated ${operation} failure`);
+    }
+  };
   const listeners = new Set();
   const state = {
     currentState: 'active',
@@ -71,9 +80,9 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
     },
     '@expo/vector-icons': { Feather: 'Feather' },
     '@react-native-async-storage/async-storage': {
-      async getItem(key) { storageCalls.push(['getItem', key]); return values.get(key) ?? null; },
-      async setItem(key, value) { storageCalls.push(['setItem', key, value]); values.set(key, value); },
-      async removeItem(key) { storageCalls.push(['removeItem', key]); values.delete(key); },
+      async getItem(key) { storageCalls.push(['getItem', key]); maybeFailStorage('getItem', key); return values.get(key) ?? null; },
+      async setItem(key, value) { storageCalls.push(['setItem', key, value]); maybeFailStorage('setItem', key); values.set(key, value); },
+      async removeItem(key) { storageCalls.push(['removeItem', key]); maybeFailStorage('removeItem', key); values.delete(key); },
     },
     'expo-location': {
       Accuracy: { High: 'high' },
@@ -129,6 +138,10 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
   };
   return {
     render, unmount, state, values, storageCalls, locationCalls,
+    failNextStorage(operation, key) {
+      const id = `${operation}:${key}`;
+      storageFailures.set(id, (storageFailures.get(id) ?? 0) + 1);
+    },
     setPermission(next, requestResult = async () => next) {
       currentPermission = next;
       permissionResponse = requestResult;
@@ -350,6 +363,104 @@ test('revoking consent persists across remount and clearing removes saved weathe
     } finally {
       remounted.unmount();
     }
+  } finally {
+    h.unmount();
+    global.fetch = originalFetch;
+  }
+});
+
+test('failed consent revocation keeps the accepted state visible and can be retried', async () => {
+  const cache = JSON.stringify({
+    version: 1, latitude: -33.946, longitude: 151.177, retrievedAt: '2026-11-10T04:00:00.000Z',
+    payload: { latitude: -33.95, longitude: 151.18, utc_offset_seconds: 0, hourly_units: {}, hourly: { time: ['2026-11-10T04:00'] } },
+  });
+  const h = harness({ storageValues: {
+    [weather.WEATHER_CONSENT_KEY]: 'accepted',
+    [weather.WEATHER_CACHE_KEY]: cache,
+  } });
+  try {
+    await ready(h);
+    h.failNextStorage('removeItem', weather.WEATHER_CONSENT_KEY);
+    element(h.render(), 'weather-consent').props.onPress();
+    await flush();
+
+    assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.match(text(h.render()), /Consent is still saved and enabled/);
+    assert.match(text(h.render()), /Saved requested area:/);
+
+    element(h.render(), 'weather-consent').props.onPress();
+    await flush();
+    assert.equal(h.values.has(weather.WEATHER_CONSENT_KEY), false);
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, false);
+  } finally {
+    h.unmount();
+  }
+});
+
+test('failed forecast clearing preserves visible state and partial success stays accurate', async () => {
+  const cache = JSON.stringify({
+    version: 1, latitude: -33.946, longitude: 151.177, retrievedAt: '2026-11-10T04:00:00.000Z',
+    payload: { latitude: -33.95, longitude: 151.18, utc_offset_seconds: 0, hourly_units: {}, hourly: { time: ['2026-11-10T04:00'] } },
+  });
+  const h = harness({ storageValues: {
+    [weather.WEATHER_CONSENT_KEY]: 'accepted',
+    [weather.WEATHER_CACHE_KEY]: cache,
+  } });
+  try {
+    await ready(h);
+    h.failNextStorage('removeItem', weather.WEATHER_CACHE_KEY);
+    element(h.render(), 'weather-clear').props.onPress();
+    await flush();
+    assert.equal(h.values.get(weather.WEATHER_CACHE_KEY), cache);
+    assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.match(text(h.render()), /forecast and consent are unchanged/);
+    assert.match(text(h.render()), /Saved requested area:/);
+
+    h.failNextStorage('removeItem', weather.WEATHER_CONSENT_KEY);
+    element(h.render(), 'weather-clear').props.onPress();
+    await flush();
+    assert.equal(h.values.has(weather.WEATHER_CACHE_KEY), false);
+    assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.doesNotMatch(text(h.render()), /Saved requested area:/);
+    assert.match(text(h.render()), /forecast was cleared, but consent is still saved/);
+
+    element(h.render(), 'weather-clear').props.onPress();
+    await flush();
+    assert.equal(h.values.has(weather.WEATHER_CACHE_KEY), false);
+    assert.equal(h.values.has(weather.WEATHER_CONSENT_KEY), false);
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, false);
+  } finally {
+    h.unmount();
+  }
+});
+
+test('failed forecast writes preserve the prior saved forecast and refresh can be retried', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => forecastResponse();
+  const cache = JSON.stringify({
+    version: 1, latitude: -33.946, longitude: 151.177, retrievedAt: new Date(Date.now() - 31 * 60000).toISOString(),
+    payload: { latitude: -33.95, longitude: 151.18, utc_offset_seconds: 0, hourly_units: {}, hourly: { time: ['2026-11-10T04:00'] } },
+  });
+  const h = harness({ storageValues: {
+    [weather.WEATHER_CONSENT_KEY]: 'accepted',
+    [weather.WEATHER_CACHE_KEY]: cache,
+  } });
+  try {
+    await ready(h);
+    h.failNextStorage('setItem', weather.WEATHER_CACHE_KEY);
+    await startRefresh(h);
+    assert.equal(h.values.get(weather.WEATHER_CACHE_KEY), cache);
+    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.match(text(h.render()), /Any saved forecast is unchanged/);
+    assert.match(text(h.render()), /Saved requested area:/);
+
+    await startRefresh(h);
+    assert.notEqual(h.values.get(weather.WEATHER_CACHE_KEY), cache);
+    assert.match(text(h.render()), /Saved requested area:/);
+    assert.doesNotMatch(text(h.render()), /Any saved forecast is unchanged/);
   } finally {
     h.unmount();
     global.fetch = originalFetch;

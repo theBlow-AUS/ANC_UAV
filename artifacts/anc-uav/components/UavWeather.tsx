@@ -62,7 +62,7 @@ export function UavWeather() {
     try {
       await AsyncStorage.removeItem(WEATHER_CONSENT_KEY);
       setAccepted(false);
-    } catch { setError('Could not remove saved consent. Try Clear saved weather.'); }
+    } catch { setError('Consent is still saved and enabled. Tap the checkbox to retry, or use Clear saved weather.'); }
     finally { locked.current = false; setBusy(false); }
   }
   async function refresh() {
@@ -120,11 +120,18 @@ export function UavWeather() {
   async function clear() {
     if (locked.current) return;
     locked.current = true; setBusy(true);
+    let forecastCleared = false;
     try {
       await AsyncStorage.removeItem(WEATHER_CACHE_KEY);
+      forecastCleared = true;
+      setSnapshot(null); setAccuracy(null); setUnreadable(false);
       await AsyncStorage.removeItem(WEATHER_CONSENT_KEY);
-      setSnapshot(null); setAccepted(false); setUnreadable(false); setAccuracy(null); setError('');
-    } catch { setError('Could not clear weather storage. Try again.'); }
+      setAccepted(false); setError('');
+    } catch {
+      setError(forecastCleared
+        ? 'The saved forecast was cleared, but consent is still saved and enabled. Retry Clear saved weather to remove consent.'
+        : 'Could not clear the saved forecast. The forecast and consent are unchanged. Retry Clear saved weather.');
+    }
     finally { locked.current = false; setBusy(false); }
   }
   const hours = snapshot ? weatherHoursNow(snapshot, now) : [];
