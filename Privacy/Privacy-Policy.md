@@ -4,7 +4,7 @@
 
 **Effective:** 18 December 2026
 
-**Last updated:** 18 December 2026
+**Last updated:** 22 December 2026
 
 > **Publication status:** This draft is based on the current first-iteration app source and its documented service connections. It is not legal advice, a security certification, or confirmation that an app-store submission complies with every current requirement. The publisher name supplied for the beta must still be matched to the Apple seller account, and final release-build disclosures must be confirmed before publication. See the publisher note at the end.
 
@@ -29,7 +29,8 @@ The app uses information when you choose a feature that needs it. Most of it sta
 - **Location and coordinates:** A one-time device location used for a requested measurement or nearby reference search. Coordinates you type or select on the map are used locally. The optional weather feature is described in section 3.
 - **Operating profiles:** Operator or ReOC labels, profile and version names, VLOS/EVLOS/BVLOS or custom operation labels, manual/effective-date notes, configured separation figures, and aircraft names/distances. These are stored in ordinary local app preferences, not the secure credential store. They may be included in operating-system backups.
 - **Operational contacts and incident notes:** Contact names/numbers you enter, and incident/sector frequency notes you choose to record, are saved locally. They can contain personal or operationally sensitive information.
-- **Imported content and manual analysis:** Documents, navigation or agency packs, and authorised reference snapshots you choose to import are stored on the device. If you analyze a manual, its extracted page text, on-device OCR output, operator/ReOC labels, source notes, review decisions and generated local packs are also stored on the device. iOS PDF extraction and scanned-page recognition use PDFKit and Apple Vision on the device. Manual content is not uploaded to ANC UAV, Replit, an AI service or an OCR provider.
+- **Imported content and manual analysis:** Documents (PDF, Word `.docx`, Markdown, and plain text; legacy `.doc` is not supported), navigation or agency packs, and authorised reference snapshots you choose to import are stored on the device. If you analyze a manual, its extracted page text, on-device OCR output, operator/ReOC labels, source notes, review decisions and generated local packs are also stored on the device. iOS PDF extraction and scanned-page recognition use PDFKit and Apple Vision on the device, and `.docx` files are read locally without macros or external links. Manual content is not uploaded to ANC UAV, Replit, an AI service or an OCR provider.
+- **ReOC records:** Optional operator records extracted from manuals or CASA approval instruments are stored separately from operating profiles in ordinary local app storage. They can contain personal names, phone numbers, email addresses, and CASA ARNs for key personnel and operator contacts. These fields are excluded from ordinary operating-profile backups and use a separate warned JSON export.
 - **Map and aviation reference data:** Map tiles, public airport/airspace reference downloads, and their local caches are stored on the device as described below.
 - **Tool inputs:** Pasted NOTAMs and MET briefings and coordinate-calculator inputs are processed in the app. NOTAM and MET text is temporary app memory; it is not saved or sent to an AI service. It can remain on screen while you use the tool, including when its accordion is collapsed.
 - **Optional OpenAIP client key:** If you choose to save your own key, it is stored using native device-protected storage and used only for a detail request you explicitly start. See section 4.
@@ -77,7 +78,7 @@ An optional personal OpenAIP key is different: on a supported native build with 
 
 General Airservices/NAIPS Provider Access is disabled. Existing Airservices/NAIPS entries saved by an earlier version are not read, used or deleted by the current app. They are separate from the optional OpenAIP key. CASA/myID and AVCRM are not connected.
 
-Profile backups exported from Settings are **unencrypted JSON**. They can contain ReOC/operator names, profile/version labels, manual notes, limits and aircraft distances. They exclude the active selection, vault credentials, display/contact preferences and incident data. If you use the system share sheet to save or send a backup, the destination app or recipient can receive and keep it. Protect the file accordingly.
+Profile backups exported from Settings are **unencrypted JSON**. They can contain ReOC/operator names, profile/version labels, manual notes, limits and aircraft distances. They exclude the active selection, vault credentials, ReOC personal names/phone numbers/ARNs, display/contact preferences and incident data. A separate **ReOC records export** is also unencrypted JSON and explicitly warns that it contains personal names, phone numbers, email addresses, and CASA ARNs. If you use the system share sheet to save or send any export, the destination app or recipient can receive and keep it. Protect the file accordingly.
 
 No security measure can prevent someone with access to an unlocked or compromised device from viewing local app data. Use a device passcode, protect backups and exported files, and do not put passwords or API secrets in profile fields, notes, support emails or imported manifests.
 
@@ -96,6 +97,7 @@ The app has no ANC UAV user account or cloud copy to delete. Local data remains 
 You can manage local information in the app:
 
 - **Profiles and versions:** Edit or delete in Settings. Deleting the active version clears the selection; it does not silently activate another.
+- **ReOC records:** Stored separately from operating profiles; manage approvals and records in ReOC details. Deleting an operating profile does not silently transfer or upload ReOC records.
 - **Operational contacts:** Remove in Settings.
 - **Weather:** Use **Clear saved weather** to remove the saved forecast and consent.
 - **Downloaded OpenAIP data:** Use **Remove downloaded data** in Map. This removes its downloaded snapshot and cached API details, but not the optional key, bundled reference, map tiles, other providers' data or imports.

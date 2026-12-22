@@ -1,6 +1,12 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform, Share } from 'react-native';
 import {
+  decodeBase64ToUint8Array,
+  extractDocxFromBytes,
+  isDocxFile,
+  isLegacyDocFile,
+} from './docx-extractor';
+import {
   formatExtractedManualTextExport,
   MAX_MANUAL_PAGES,
   MAX_MANUAL_TEXT_CHARACTERS,
@@ -38,8 +44,11 @@ const pageMethods = new Set<ManualPageMethod>([
   'vision-ocr',
   'embedded-and-ocr',
   'plain-text',
+  'word-xml',
   'empty',
 ]);
+
+const webIndexStore = new Map<string, string>();
 
 export class ManualAnalysisCancelledError extends Error {
   constructor() {
@@ -184,7 +193,11 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
   ) {
     throw new Error('The saved manual review-version count is invalid.');
   }
-  if (value.extractionMethod !== 'pdf' && value.extractionMethod !== 'text') {
+  if (
+    value.extractionMethod !== 'pdf' &&
+    value.extractionMethod !== 'text' &&
+    value.extractionMethod !== 'docx'
+  ) {
     throw new Error('The saved manual extraction type is invalid.');
   }
 
@@ -249,13 +262,44 @@ export async function extractManualPages(
   onProgress: (progress: ManualExtractionProgress) => void,
   shouldCancel: () => boolean,
 ) {
-  if (!FileSystem.documentDirectory) {
-    throw new Error('Device document storage is not available.');
+  if (isLegacyDocFile(document.fileName, document.mimeType)) {
+    throw new Error('Legacy .doc files are not supported. Save the manual as .docx or PDF before importing.');
   }
-  const info = await FileSystem.getInfoAsync(document.localUri);
-  if (!info.exists) throw new Error('The imported source file is no longer available.');
-  if (typeof info.size === 'number' && info.size > MAX_IMPORT_BYTES) {
-    throw new Error('This manual is larger than the 30 MB local processing limit.');
+
+  const isWeb = Platform.OS === 'web';
+  if (!isWeb) {
+    if (!FileSystem.documentDirectory) {
+      throw new Error('Device document storage is not available.');
+    }
+    const info = await FileSystem.getInfoAsync(document.localUri);
+    if (!info.exists) throw new Error('The imported source file is no longer available.');
+    if (typeof info.size === 'number' && info.size > MAX_IMPORT_BYTES) {
+      throw new Error('This manual is larger than the 30 MB local processing limit.');
+    }
+  }
+
+  if (isDocxFile(document.fileName, document.mimeType)) {
+    let bytes: Uint8Array;
+    if (isWeb) {
+      if (!/^(?:blob:|data:)/i.test(document.localUri)) {
+        throw new Error('Only local browser files can be read for offline Word analysis.');
+      }
+      const response = await fetch(document.localUri);
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength > MAX_IMPORT_BYTES) {
+        throw new Error('This manual is larger than the 30 MB local processing limit.');
+      }
+      bytes = new Uint8Array(buffer);
+    } else {
+      const base64 = await FileSystem.readAsStringAsync(document.localUri, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      bytes = decodeBase64ToUint8Array(base64);
+    }
+    if (shouldCancel()) throw new ManualAnalysisCancelledError();
+    const extracted = extractDocxFromBytes(bytes);
+    onProgress({ completedPages: 1, totalPages: 1 });
+    return extracted;
   }
 
   const isPdf =
@@ -299,7 +343,15 @@ export async function extractManualPages(
     }
   }
 
-  const text = await FileSystem.readAsStringAsync(document.localUri);
+  const text = isWeb
+    ? await (async () => {
+        if (!/^(?:blob:|data:)/i.test(document.localUri)) {
+          throw new Error('Only local browser files can be read for offline text analysis.');
+        }
+        const response = await fetch(document.localUri);
+        return response.text();
+      })()
+    : await FileSystem.readAsStringAsync(document.localUri);
   if (text.length > MAX_TEXT_FILE_CHARACTERS) {
     throw new Error('Text documents are limited to 180,000 characters for local analysis.');
   }
@@ -313,11 +365,19 @@ export async function extractManualPages(
 }
 
 export async function saveManualAnalysisIndex(index: ManualAnalysisIndex) {
-  const directory = FileSystem.documentDirectory;
-  if (!directory) throw new Error('Device document storage is not available.');
   const serialized = JSON.stringify(index);
   if (serialized.length > MAX_INDEX_CHARACTERS) {
     throw new Error('The local analysis index exceeds the 2 MB storage limit.');
+  }
+  const directory = FileSystem.documentDirectory;
+  if (!directory) {
+    if (Platform.OS === 'web') {
+      const randomSuffix = Math.random().toString(36).slice(2, 8);
+      const uri = `web-index://${Date.now().toString(36)}-${randomSuffix}.json`;
+      webIndexStore.set(uri, serialized);
+      return uri;
+    }
+    throw new Error('Device document storage is not available.');
   }
   const indexDirectory = `${directory}anc-uav/manual-analysis/`;
   await FileSystem.makeDirectoryAsync(indexDirectory, { intermediates: true });
@@ -330,12 +390,19 @@ export async function saveManualAnalysisIndex(index: ManualAnalysisIndex) {
 }
 
 export async function loadManualAnalysisIndex(fileUri: string, expectedDocumentId?: string) {
-  const info = await FileSystem.getInfoAsync(fileUri);
-  if (!info.exists) throw new Error('The saved local analysis index is no longer available.');
-  if (typeof info.size === 'number' && info.size > MAX_INDEX_CHARACTERS * 4) {
-    throw new Error('The saved local analysis index is larger than the supported limit.');
+  let serialized: string;
+  if (fileUri.startsWith('web-index://')) {
+    const stored = webIndexStore.get(fileUri);
+    if (!stored) throw new Error('The saved local analysis index is no longer available.');
+    serialized = stored;
+  } else {
+    const info = await FileSystem.getInfoAsync(fileUri);
+    if (!info.exists) throw new Error('The saved local analysis index is no longer available.');
+    if (typeof info.size === 'number' && info.size > MAX_INDEX_CHARACTERS * 4) {
+      throw new Error('The saved local analysis index is larger than the supported limit.');
+    }
+    serialized = await FileSystem.readAsStringAsync(fileUri);
   }
-  const serialized = await FileSystem.readAsStringAsync(fileUri);
   if (serialized.length > MAX_INDEX_CHARACTERS) {
     throw new Error('The saved local analysis index exceeds the 2 MB storage limit.');
   }
@@ -354,6 +421,10 @@ export async function loadManualAnalysisIndex(fileUri: string, expectedDocumentI
 
 export async function deleteManualAnalysisIndex(fileUri?: string) {
   if (!fileUri) return;
+  if (fileUri.startsWith('web-index://')) {
+    webIndexStore.delete(fileUri);
+    return;
+  }
   const info = await FileSystem.getInfoAsync(fileUri);
   if (info.exists) await FileSystem.deleteAsync(fileUri, { idempotent: true });
 }

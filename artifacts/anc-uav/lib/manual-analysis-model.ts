@@ -191,8 +191,17 @@ function candidateTitle(text: string, kind: ManualCandidateKind) {
   return label || kind.replace('-', ' ');
 }
 
-function referenceFor(pageNumber: number | null, section: string) {
-  const page = pageNumber === null ? 'Text file' : `PDF page ${pageNumber}`;
+function referenceFor(
+  pageNumber: number | null,
+  section: string,
+  extractionMethod?: 'pdf' | 'text' | 'docx',
+) {
+  const page =
+    pageNumber !== null
+      ? `PDF page ${pageNumber}`
+      : extractionMethod === 'docx'
+        ? 'Word document'
+        : 'Text file';
   return `${page} · ${section}`;
 }
 
@@ -439,7 +448,7 @@ export function buildManualAnalysisIndex(input: {
   documentId: string;
   sourceFileName: string;
   sourceMimeType: string;
-  extractionMethod: 'pdf' | 'text';
+  extractionMethod: 'pdf' | 'text' | 'docx';
   metadata: ManualSourceMetadata;
   pages: ExtractedManualPage[];
   now?: string;
@@ -502,7 +511,7 @@ export function buildManualAnalysisIndex(input: {
         evidenceText: passage.text,
         pageNumber: passage.pageNumber,
         section: passage.section,
-        sourceReference: referenceFor(passage.pageNumber, passage.section),
+        sourceReference: referenceFor(passage.pageNumber, passage.section, input.extractionMethod),
         status: 'review-required',
         possibleConflictWith: [],
       };
@@ -715,7 +724,11 @@ export function searchManualIndex(index: ManualAnalysisIndex, query: string) {
       documentTitle: index.metadata.manualTitle,
       operatorName: index.metadata.operatorName,
       reocLabel: index.metadata.reocLabel,
-      sourceReference: referenceFor(page.pageNumber, sectionAtPosition(page.text, termIndex, pageHeadingBefore)),
+      sourceReference: referenceFor(
+        page.pageNumber,
+        sectionAtPosition(page.text, termIndex, pageHeadingBefore),
+        index.extractionMethod,
+      ),
       excerpt: page.text.slice(start, end).trim(),
     }];
   });

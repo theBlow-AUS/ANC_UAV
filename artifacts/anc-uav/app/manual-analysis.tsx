@@ -643,7 +643,7 @@ export default function ManualAnalysisScreen() {
           {analysis ? <Badge tone="good">INDEXED</Badge> : null}
         </View>
         <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>
-          PDF text extraction and scanned-page OCR run on the iOS device using PDFKit and Apple Vision. Analysis is limited to 30 MB, 200 PDF pages and 900,000 extracted characters. Text and review records are stored as ordinary app files, not encrypted credentials; they may be included in device backups.
+          PDF text extraction and scanned-page OCR run on the iOS device using PDFKit and Apple Vision. Word (.docx), Markdown, and plain-text manuals are read offline on both native devices and browser preview; legacy .doc files are rejected. Analysis is limited to 30 MB, 200 PDF pages and 900,000 extracted characters. Profile drafts leave missing figures blank rather than pre-filling starter defaults and never activate automatically. Text and review records are stored as ordinary app files, not encrypted credentials; they may be included in device backups.
         </Text>
         {isPdfDocument(document) && !nativePdfAvailable ? (
           <Callout title={Platform.OS === 'android' ? 'PDF extraction is not available on Android' : 'Native iOS build required'}>

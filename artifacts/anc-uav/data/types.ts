@@ -85,6 +85,7 @@ export type ManualPageMethod =
   | 'vision-ocr'
   | 'embedded-and-ocr'
   | 'plain-text'
+  | 'word-xml'
   | 'empty';
 
 export type ExtractedManualPage = {
@@ -132,7 +133,7 @@ export type ManualAnalysisIndex = {
   documentId: string;
   sourceFileName: string;
   sourceMimeType: string;
-  extractionMethod: 'pdf' | 'text';
+  extractionMethod: 'pdf' | 'text' | 'docx';
   createdAt: string;
   metadata: ManualSourceMetadata;
   pages: ExtractedManualPage[];

@@ -35,7 +35,11 @@ export default function PrivacyScreen() {
     },
     {
       title: 'Imported files and notes',
-      body: 'Imported documents and content packs stay in app storage. Manual analysis stores extracted page text, iOS OCR output, operator/ReOC metadata and your review decisions in ordinary local files. PDFKit and Apple Vision process PDFs on the iOS device; manual content is not sent to a server, AI service or OCR provider. Text and operator-entered incident assignment notes remain local. Use Remove local file in the Library to delete a manual and its search index; reviewed packs created from it remain separate until you remove them.',
+      body: 'Imported documents and content packs stay in app storage. Manual analysis supports PDF, Word (.docx), Markdown, and plain-text files (legacy .doc is not supported) and stores extracted page text, iOS OCR output, operator/ReOC metadata and your review decisions in ordinary local files. PDFKit and Apple Vision process PDFs on the iOS device, and Word (.docx) XML is unzipped locally without following external links or macros; manual content is not sent to a server, AI service or OCR provider. Text and operator-entered incident assignment notes remain local. Use Remove local file in the Library to delete a manual and its search index; reviewed packs created from it remain separate until you remove them.',
+    },
+    {
+      title: 'ReOC records',
+      body: 'Optional ReOC records extracted from manuals or CASA approval instruments are stored separately from operating profiles in ordinary local app storage. They can contain personal names, phone numbers, email addresses, and CASA ARNs for key personnel and operational contacts. These details are excluded from ordinary operating-profile backups and have a separate JSON export with an explicit personal-data warning. Like other ordinary local app files, ReOC records are not stored in the encrypted credential vault and may be included in operating-system backups.',
     },
     {
       title: 'Local UAV weather',

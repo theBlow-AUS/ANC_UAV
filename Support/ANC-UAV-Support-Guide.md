@@ -4,7 +4,7 @@
 
 **For:** The current iOS-first RPAS/UAV reference app
 
-**Last updated:** 18 December 2026
+**Last updated:** 22 December 2026
 
 **Support:** [support@ignisse.app](mailto:support@ignisse.app)
 
@@ -98,7 +98,7 @@ OpenAIP is a partial, uncertified secondary reference. The map's point lookup is
 
 ## 4. Build profiles for your ReOC
 
-Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you enter; it does **not** verify a ReOC or manual, approve a profile, determine whether VLOS/EVLOS/BVLOS is authorised, or calculate limits from the operation label. The manual-analysis tool can extract and suggest references, but it never copies a suggestion into a profile or activates a profile.
+Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you enter; it does **not** verify a ReOC or manual, approve a profile, determine whether VLOS/EVLOS/BVLOS is authorised, or calculate limits from the operation label. After you save a manual-analysis review, you can open a profile draft review from that manual: missing limits stay blank (never pre-filled with starter defaults), each figure requires your review before entering the profile form, and saving a draft never activates a profile automatically. Optional ReOC records (organisation identity, key people, CASA approval instruments, and operator contacts) are stored separately from operating profiles and have their own warned JSON export so personal names, phone numbers, and ARNs stay out of ordinary profile backups.
 
 ### Create a first profile
 
@@ -158,11 +158,11 @@ Use **Settings → Content & privacy → Packs and library** for installed conte
 
 ### Import, analyze and search a manual offline
 
-1. In **Settings → Content & privacy → Packs and library**, choose **Choose a local file** and select a PDF, Markdown file or plain-text file. DOCX and other formats are not supported. The current import limit is 30 MB; text files are limited to 180,000 characters. PDF analysis is capped at 200 pages and 900,000 extracted characters.
+1. In **Settings → Content & privacy → Packs and library**, choose **Choose a local file** and select a PDF, Word (`.docx`), Markdown, or plain-text file. Legacy binary `.doc` files and other formats are rejected clearly (save `.doc` as `.docx` or PDF first). The current import limit is 30 MB; text files are limited to 180,000 characters; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. PDF analysis is capped at 200 pages and 900,000 extracted characters.
 2. Open the imported file and choose **Analyze on device**. Enter the operator name, optional ReOC label, manual title and revision, issuer, country/region, effective-date note and the basis for keeping the file offline. Confirm that you are permitted to store it.
-3. Choose **Extract and analyze**. Text and Markdown are read locally. In a compiled iOS app, PDFKit reads embedded text and Apple Vision recognizes scanned pages on the device. The app does not upload manuals or use a cloud AI/OCR service. Expo Go and browser preview cannot run the native PDF/OCR path; Android OCR is not included in this first implementation.
-4. Review each suggested rule, procedure, checklist item, communications reference or operating figure. Open a suggestion to compare its exact extracted passage, page/section reference and any possible differing figure. OCR and keyword matching can be wrong or incomplete. Edit, accept or discard each suggestion; acceptance is your review decision, not verification or approval.
-5. Choose **Save accepted entries as a local pack** to create a separate unverified version. The pack is stored locally but is not activated, and it does not change an operating profile. To use a figure in a profile, independently confirm it against the current controlled manual and enter it through **Settings → Profiles**.
+3. Choose **Extract and analyze**. Word (`.docx`), Text, and Markdown are read locally on both native devices and browser preview. In a compiled iOS app, PDFKit reads embedded text and Apple Vision recognizes scanned pages on the device. The app does not upload manuals or use a cloud AI/OCR service. Expo Go and browser preview cannot run the native PDF/OCR path; Android OCR is not included in this first implementation.
+4. Review each suggested rule, procedure, checklist item, communications reference or operating figure. Open a suggestion to compare its exact extracted passage, page/section or Word-heading reference, and any possible differing figure. OCR and keyword matching can be wrong or incomplete. Edit, accept or discard each suggestion; acceptance is your review decision, not verification or approval.
+5. Choose **Save accepted entries as a local pack** to create a separate unverified version. The pack is stored locally and is not activated automatically. After saving review decisions, you can optionally review extracted profile figures (with missing values left blank and no bulk accept) or extract a separate ReOC record / CASA instrument with one-by-one contact review.
 6. Choose **Search analyzed manuals** to search every available local index by words. Results show the manual and source page/section; read the original source before relying on a match.
 7. **Remove local file** in the Library deletes the imported source and extracted search index. Saved reviewed packs are separate: remove them individually from the manual-analysis screen or Library. An active pack must be changed explicitly before removal; the app never switches packs automatically. Ordinary files may be included in device backups; the app does not claim these files are encrypted or excluded from backup.
 

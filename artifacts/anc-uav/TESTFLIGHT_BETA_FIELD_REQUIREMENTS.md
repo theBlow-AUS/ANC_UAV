@@ -68,8 +68,8 @@ Review these drafts against the actual build, current App Store Connect fields, 
 ### Important feature limits
 
 - **Operating profiles:** Operators create separate profiles for their ReOC/manual and versions. Only a version explicitly selected by the user is shown as active. Names, notes, operation labels, figures, and starter aircraft distances are not verified or approved. The beta does not validate ReOCs or determine whether VLOS/EVLOS/BVLOS is authorized.
-- **Manual import and analysis:** Supports PDF, Markdown, and plain text; DOCX and other formats are not supported. Import is limited to 30 MB; PDF analysis is limited to 200 pages and 900,000 extracted characters; text imports have their own 180,000-character limit. iOS PDF extraction and scanned-page OCR use PDFKit and Apple Vision on device. Expo Go and browser preview cannot validate the native PDF/OCR flow.
-- **Manual review:** Keyword-based candidate suggestions require human review. Each suggestion should retain its source page/section and evidence. Accepting a suggestion creates an unverified local pack; it does not activate the pack or populate a profile. Users must independently confirm any profile value against their controlled manual.
+- **Manual import and analysis:** Supports PDF, Word (`.docx`), Markdown, and plain text; legacy binary `.doc` files are rejected with a clear message. Import is limited to 30 MB; PDF analysis is limited to 200 pages and 900,000 extracted characters; text imports have a 180,000-character limit; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. iOS PDF extraction and scanned-page OCR use PDFKit and Apple Vision on device (`ANCUAVManualExtractorModule.swift` — **not yet tested on physical iPhone/iPad hardware**). Word (`.docx`), Markdown, and plain-text analysis work offline on both native devices and browser preview; Expo Go and browser preview cannot validate the native PDF/OCR path.
+- **Manual review, draft pre-fill, and ReOC records:** Candidate suggestions require human review and retain source page/section or Word-heading references. Accepting suggestions creates an unverified local pack without activating it. Manual-to-profile draft review leaves missing limits blank (never pre-filling starter defaults), has no bulk accept, routes through the profile form, and never auto-activates. Optional ReOC records (identity, key people, CASA approval instruments, contacts with `000` blocked) are stored separately (`anc-uav.reoc-records.v1`), excluded from ordinary profile backups, and exported via a separate warned JSON export.
 - **Local manual storage:** Source files, extracted text, OCR, indexes, review decisions, and profile data use ordinary app storage and may be included in operating-system backups. Do not describe this data as encrypted or backup-excluded. Profile backup JSON is not encrypted.
 - **NOTAM tool:** A limited deterministic reader for pasted text. It does not fetch, compare, or verify current notices. Unsupported groups remain visible or are flagged.
 - **MET tool:** A limited on-device reader for supplied briefing/TAF text. It does not check the latest issue. TAF surface winds are not a 120 m wind profile at the user's location.
@@ -142,19 +142,26 @@ Record each test as **Pass**, **Fail**, **Blocked**, or **Not tested**. Attach o
 - [ ] Export/import a profile backup and confirm the plain-text JSON warning and explicit replacement/selection behavior.
 - [ ] Verify no default, manual note, operation label, or entered distance is presented as independently verified.
 
-#### Manual import, analysis, search, and deletion
+#### Manual import, analysis, search, ReOC records, and deletion
 
-- [ ] Import a rights-cleared text-based PDF, Markdown file, and plain-text file. Confirm unsupported DOCX is rejected clearly.
-- [ ] Test a PDF with selectable text and a scanned-page PDF on the native iOS build. Confirm extracted/OCR text and page references remain local.
-- [ ] Test page/character/file-size limits, empty pages, unreadable scans, malformed files, and a user-cancelled import.
+- [ ] Import a rights-cleared text-based PDF, Word (`.docx`), Markdown file, and plain-text file. Confirm legacy `.doc` is rejected clearly with a message asking to save as `.docx` or PDF.
+- [ ] Test a PDF with selectable text, a picture-heavy/scanned PDF (with text header), and a `.docx` with headings, lists, and tables on a physical iPhone and iPad. Confirm extracted/OCR text, PDF page references, and Word-heading references remain local. *(Current status: Swift native PDF/OCR module `ANCUAVManualExtractorModule.swift` has NOT yet been exercised on physical iPhone/iPad hardware.)*
+- [ ] Test page/character/file-size limits, `.docx` archive safety caps, empty pages, unreadable scans, malformed files, and a user-cancelled import.
 - [ ] Enter operator/ReOC, manual title/version, issuer, jurisdiction, effective-date note, and storage-rights confirmation. Confirm missing required metadata blocks analysis.
-- [ ] Inspect rule, procedure, checklist, communications, and figure suggestions. Compare each suggestion to the exact source passage and page/section.
+- [ ] Inspect rule, procedure, checklist, communications, and figure suggestions. Compare each suggestion to the exact source passage and page/section or Word heading.
 - [ ] Confirm OCR uncertainty and possible conflicting figures are visible; verify no candidate is silently trusted.
-- [ ] Edit, accept, discard, and save review decisions. Confirm only accepted entries enter a separate versioned pack.
-- [ ] Confirm a generated pack remains unverified, does not activate automatically, and does not change an operating profile.
-- [ ] Search for distinctive terms and confirm results identify the source manual and page/section. Read the original source before relying on a match.
+- [ ] Save review decisions, open **Create profile draft from this manual**, and confirm missing limits stay blank (no starter defaults), no bulk-accept exists, and saving creates an inactive profile version.
+- [ ] Extract a ReOC record and a separate CASA approval instrument for the same operator; review contacts one by one (confirm `000` is excluded), confirm multi-document merge, verify 60-day/expired warnings on **ReOC details**, and confirm ordinary profile export excludes names/phones/ARNs while the separate ReOC export displays its privacy warning.
+- [ ] Search for distinctive terms and confirm results identify the source manual and page/section or Word heading. Read the original source before relying on a match.
 - [ ] Remove the source file and confirm its extracted search index is removed while separately saved reviewed packs remain. Remove a reviewed pack separately.
 - [ ] Confirm the active pack cannot be silently removed or replaced.
+
+#### iPhone & iPad aeroplane-mode physical-device checklist (from fresh launch)
+
+- [ ] **Fresh launch in aeroplane mode (iPhone + iPad, portrait & landscape):** Enable aeroplane mode before launching the installed TestFlight build. Confirm the app launches cleanly with no network hang, displays the active operating profile on Aviate, opens **ReOC details** offline, and lists active operator contacts first in Settings.
+- [ ] **Offline `.docx` + PDF manual flow in aeroplane mode:** While still in aeroplane mode, import a local `.docx` manual and a local PDF manual from the iOS Files app, run on-device extraction/OCR, review candidates, save a profile draft, and save a ReOC record. Confirm zero network requests or errors.
+- [ ] **Force-close and relaunch in aeroplane mode:** Force-close the app and relaunch in aeroplane mode. Confirm the saved profile version, ReOC record, CASA instrument confirmation, and local manual search index all persist intact.
+- [ ] **iPad split/wide layout & Dynamic Type:** Verify ReOC details, manual review, profile draft review, and Aviate aircraft caps (4 on iPhone, 6 on iPad) remain readable and tappable at large Dynamic Type sizes in both portrait and landscape.
 
 #### GPS and weather
 

@@ -74,3 +74,9 @@ Account ownership is not permission for a third-party app to automate or redistr
 **Why:** No provider/agency data agreement or operational content approval has been established for the product.
 
 **How to apply:** Keep imported content unverified and prevent it from granting itself trusted status. Do not claim operational or App Store approval without the corresponding review.
+
+Manual-to-profile draft review and ReOC records have strict safety and privacy separation: missing figures in a manual-derived profile draft must start blank (never pre-filled with starter defaults), require individual review with no bulk accept, and never activate automatically; ReOC records (names, phone numbers, email addresses, CASA ARNs) stay in a separate store outside operating-profile backups and use a separate warned JSON export. Offline Word support covers `.docx` only via local XML unzip with archive caps and no macros/external links; legacy `.doc` is rejected clearly.
+
+**Why:** Unreviewed defaults can fabricate operational limits, and personal contact/ARN records must not leak into ordinary profile backups.
+
+**How to apply:** Keep `anc-uav.operating-profiles.v1` and `anc-uav.reoc-records.v1` separate, preserve blank-on-missing draft rules, and never introduce remote document conversion or macro/external-link execution for Word files.

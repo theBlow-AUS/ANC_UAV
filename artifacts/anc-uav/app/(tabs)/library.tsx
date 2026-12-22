@@ -180,7 +180,7 @@ export default function LibraryScreen() {
         </View>
       </Panel>
 
-      <SectionHeading title="Import to this device" detail="Supported: schema-v1 JSON packs, PDF, Markdown, and plain text." />
+      <SectionHeading title="Import to this device" detail="Supported: schema-v1 JSON packs, PDF, Word (.docx), Markdown, and plain text. Legacy .doc is not supported." />
       <Panel>
         <ActionButton
           label={busy ? 'Importing…' : 'Choose a local file'}

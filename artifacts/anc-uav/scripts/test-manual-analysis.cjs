@@ -608,6 +608,127 @@ test('Phase 1: extracted manual text export helper formats readable offline expo
   assert.match(exported, /120 m AGL/);
 });
 
+test('Phase 5: offline DOCX extractor preserves headings, lists, table rows, ignores macros/external links, and labels references as Word document', async () => {
+  const Module = require('node:module');
+  const { zipSync, strToU8 } = require('fflate');
+  const {
+    DOCX_MIME_TYPE,
+    extractDocxFromBytes,
+    isLegacyDocFile,
+    MAX_DOCX_ENTRIES,
+  } = require('../lib/docx-extractor.ts');
+
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'expo-file-system/legacy') {
+      return { documentDirectory: 'file:///mock/', EncodingType: { UTF8: 'utf8', Base64: 'base64' } };
+    }
+    if (request === 'react-native') {
+      return { Platform: { OS: 'ios' }, Share: { share: async () => ({ action: 'sharedAction' }), dismissedAction: 'dismissedAction' } };
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
+  let validateManualAnalysisIndex;
+  let extractManualPages;
+  try {
+    ({ validateManualAnalysisIndex, extractManualPages } = require('../lib/manual-analysis-storage.ts'));
+  } finally {
+    Module._load = origLoad;
+  }
+
+  assert.equal(isLegacyDocFile('old-manual.doc', 'application/msword'), true);
+  assert.equal(isLegacyDocFile('current-manual.docx', DOCX_MIME_TYPE), false);
+  await assert.rejects(
+    () => extractManualPages({ fileName: 'legacy.doc', mimeType: 'application/msword', localUri: 'file:///mock/legacy.doc' }, () => {}, () => false),
+    /Legacy \.doc files are not supported/i,
+  );
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:body>
+      <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Operating Limits</w:t></w:r></w:p>
+      <w:p><w:r><w:t xml:space="preserve"/></w:r><w:r><w:t>The remote pilot must not exceed 120 m AGL and must remain at least 30 m from uninvolved people.</w:t></w:r></w:p>
+      <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/></w:numPr></w:pPr><w:r><w:t>Confirm battery voltage &amp; propellers before launch.</w:t></w:r></w:p>
+      <w:p w:rsidR="001"/>
+      <w:tbl>
+        <w:tr>
+          <w:tc><w:p w:rsidR="002"/><w:p><w:r><w:t>DJI Matrice 30T</w:t></w:r></w:p></w:tc>
+          <w:tc><w:p><w:r><w:t>Maximum distance from pilot 1000 m</w:t></w:r></w:p></w:tc>
+        </w:tr>
+      </w:tbl>
+    </w:body>
+  </w:document>`;
+
+  const docxBytes = zipSync({
+    'word/document.xml': strToU8(documentXml),
+    'word/vbaProject.bin': strToU8('fake-macro-payload'),
+    'word/_rels/document.xml.rels': strToU8('<Relationships><Relationship Target="https://example.invalid/tracker" TargetMode="External"/></Relationships>'),
+  });
+
+  const extracted = extractDocxFromBytes(docxBytes);
+  assert.equal(extracted.extractionMethod, 'docx');
+  assert.equal(extracted.pages.length, 1);
+  assert.equal(extracted.pages[0].method, 'word-xml');
+  assert.match(extracted.pages[0].text, /# Operating Limits/);
+  assert.match(extracted.pages[0].text, /- Confirm battery voltage & propellers before launch\./);
+  assert.match(extracted.pages[0].text, /DJI Matrice 30T  \|  Maximum distance from pilot 1000 m/);
+  assert.doesNotMatch(extracted.pages[0].text, /<w:|<\/w:/, 'self-closing XML tags must never leak raw XML into extracted text');
+  assert.doesNotMatch(extracted.pages[0].text, /fake-macro-payload|example\.invalid/);
+
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-docx-1',
+    sourceFileName: 'casa-sample.docx',
+    sourceMimeType: DOCX_MIME_TYPE,
+    extractionMethod: extracted.extractionMethod,
+    metadata,
+    pages: extracted.pages,
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  // References cite Word document + heading, never "Text file"
+  assert.ok(index.candidates.length >= 2);
+  assert.ok(index.candidates.every((c) => c.sourceReference.startsWith('Word document · Operating Limits')));
+  assert.equal(index.candidates.some((c) => c.sourceReference.startsWith('Text file')), false);
+
+  const hits = searchManualIndex(index, 'Matrice 30T');
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].sourceReference, 'Word document · Operating Limits');
+
+  // Validator accepts both new docx index and legacy pdf/text indexes
+  const validatedDocx = validateManualAnalysisIndex(JSON.parse(JSON.stringify(index)));
+  assert.equal(validatedDocx.extractionMethod, 'docx');
+  assert.equal(validatedDocx.pages[0].method, 'word-xml');
+
+  const legacyPdfIndex = buildManualAnalysisIndex({
+    documentId: 'local-legacy-pdf',
+    sourceFileName: 'legacy.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: sourcePages,
+    now: '2026-12-22T00:00:00.000Z',
+  });
+  const validatedLegacy = validateManualAnalysisIndex(JSON.parse(JSON.stringify(legacyPdfIndex)));
+  assert.equal(validatedLegacy.extractionMethod, 'pdf');
+
+  // Archive entry-count cap rejects overly large ZIP entry counts
+  const tooManyEntries = {};
+  for (let i = 0; i <= MAX_DOCX_ENTRIES; i += 1) {
+    tooManyEntries[`dummy/${i}.txt`] = strToU8('x');
+  }
+  tooManyEntries['word/document.xml'] = strToU8(documentXml);
+  assert.throws(
+    () => extractDocxFromBytes(zipSync(tooManyEntries)),
+    /entry archive safety limit/i,
+  );
+
+  // Missing word/document.xml throws clear error
+  assert.throws(
+    () => extractDocxFromBytes(zipSync({ 'other.xml': strToU8('<a/>') })),
+    /missing word\/document\.xml/i,
+  );
+});
+
 test('Private fixtures runner skips cleanly when private PDFs are absent', (t) => {
   const privateDir = path.join(root, 'scripts/fixtures/private');
   if (!fs.existsSync(privateDir) || fs.readdirSync(privateDir).filter((f) => f.endsWith('.pdf')).length === 0) {
