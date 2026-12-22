@@ -23,9 +23,9 @@ export default function QuickReferenceScreen() {
         detail="Confirm current charts, NOTAMs, ERSA, CASA rules, and your operator’s approved procedures before flight."
       />
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      <View style={{ marginBottom: 4 }}>
         <ActionButton secondary icon="send" label="Operating limits (Aviate)" onPress={() => router.navigate('/')} />
-        <ActionButton secondary icon="radio" label="Sample radio scripts (Comms)" onPress={() => router.navigate('/comms')} />
+        <ActionButton secondary icon="radio" label="Radio scripts (Comms)" onPress={() => router.navigate('/comms')} />
       </View>
 
       {GENERAL_REFERENCE_SECTIONS.map((section) => (
