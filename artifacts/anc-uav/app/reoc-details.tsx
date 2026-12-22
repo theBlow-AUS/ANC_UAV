@@ -27,7 +27,7 @@ export default function ReocDetailsScreen() {
   const { reoc: rawReoc } = useLocalSearchParams<{ reoc?: string }>();
   const reocParam = typeof rawReoc === 'string' ? rawReoc : '';
   const colors = useColors();
-  const { doc, hydrated, readBlocked, error } = useReocRecords();
+  const { doc, hydrated, readBlocked, reconfirmationRequired, error } = useReocRecords();
   const [actionError, setActionError] = useState<string | null>(null);
 
   const record =
@@ -97,6 +97,11 @@ export default function ReocDetailsScreen() {
       {readBlocked || error ? (
         <Callout title="ReOC records storage" tone="danger">
           {error ?? 'Saved ReOC records could not be loaded safely. Existing device data was preserved.'}
+        </Callout>
+      ) : null}
+      {reconfirmationRequired ? (
+        <Callout title="Please reconfirm CASA approvals" tone="warning">
+          Earlier approval confirmations were reset during a safety update so each instrument revision is confirmed separately. Review each current revision below and confirm it against your original CASA instrument.
         </Callout>
       ) : null}
       {actionError ? (
@@ -173,7 +178,7 @@ export default function ReocDetailsScreen() {
                       {approval.instrumentNumber}
                     </Text>
                     <Badge>{approval.allows}</Badge>
-                    {approval.revision ? <Badge>Revision {approval.revision}</Badge> : null}
+                    {approval.revision ? <Badge>{`Revision ${approval.revision}`}</Badge> : null}
                     {approval.superseded ? <Badge tone="muted">SUPERSEDED</Badge> : null}
                     {approval.confirmedByUser && !approval.superseded && (expiry.state === 'valid' || expiry.state === 'expiring-soon') ? (
                       <Badge tone="good">CONFIRMED ON FILE</Badge>

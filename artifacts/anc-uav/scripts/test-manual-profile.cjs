@@ -25,10 +25,12 @@ const {
 const { validateProfileDraft, exportProfiles } = require('../lib/operating-profiles.ts');
 const { createProfileStore } = require('../lib/profile-store.ts');
 const {
+  REOC_RECORDS_KEY,
   approvalExpiryStatus,
   computeOperationStatus,
   exportReocRecords,
   findLinkedReocRecord,
+  readReocRecords,
   REOC_OPERATIONS,
 } = require('../lib/reoc-records.ts');
 const { createReocStore } = require('../lib/reoc-store.ts');
@@ -36,8 +38,28 @@ const {
   buildReocRecordFromExtraction,
   extractCasaInstrument,
   extractReocFromManual,
+  getUnreviewedReocItems,
   mergeKeyPeopleHistory,
+  mergeReocRecords,
 } = require('../lib/reoc-extractor.ts');
+const {
+  DOCX_VIEWER_NOTICE,
+  loadLocalDocumentForViewing,
+} = require('../lib/local-document-reader.ts');
+const { DOCX_MIME_TYPE } = require('../lib/docx-extractor.ts');
+const { zipSync, strToU8 } = require('fflate');
+
+function includeAllDecisions(extraction) {
+  return {
+    identity: 'include',
+    keyPeople: Object.fromEntries(extraction.keyPeople.map((item) => [item.id, 'include'])),
+    contacts: Object.fromEntries(extraction.contacts.map((item) => [item.id, 'include'])),
+    approvals: Object.fromEntries(extraction.approvals.map((item) => [item.id, 'include'])),
+    requirements: Object.fromEntries(extraction.requirements.map((item) => [item.id, 'include'])),
+    disagreements: Object.fromEntries(extraction.disagreements.map((item) => [item.id, 'include'])),
+    listedApprovals: Object.fromEntries(extraction.listedApprovalsInManual.map((op) => [op, 'include'])),
+  };
+}
 
 const baseMetadata = {
   operatorName: 'Example Rotor Services',
@@ -403,7 +425,7 @@ test('Phase 3: source-detail suggestions surface early-page title/revision/date 
       pageNumber: 1,
       method: 'embedded-text',
       text: [
-        'Example Region Aviation Procedure',
+        'Example Region Standard Operating Procedure',
         'SOP 2.2.29',
         'Effective Date: 15 March 2026',
       ].join('\n'),
@@ -537,7 +559,7 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
         'Person Riley Sample   ARN 0000003   01 April 2026',
         'Emergency Services   000',
         'ATSB Aviation Reporting   1800 000 000',
-        'In an incident, contact the Example Ops Desk immediately.',
+        'In an incident, contact the Example Duty Officer immediately.',
       ].join('\n'),
     },
     {
@@ -579,7 +601,7 @@ test('Phase 4: extracts organisation table, wrapped key-people labels, unnumbere
   const atsb = extraction.contacts.find((c) => /ATSB/i.test(c.nameOrRole));
   assert.ok(atsb);
   assert.equal(atsb.isReportingContact, true);
-  const dutyOfficer = extraction.contacts.find((c) => /Example Ops Desk/i.test(c.nameOrRole));
+  const dutyOfficer = extraction.contacts.find((c) => /Duty Officer/i.test(c.nameOrRole));
   assert.ok(dutyOfficer);
   assert.equal(dutyOfficer.number, 'Number not found');
   assert.ok(
@@ -682,7 +704,7 @@ test('Phase 4: two documents naming different people in the same role flag older
     linkedReocLabel: profiles.get().doc.profiles[0].reoc,
     index: idx,
     extraction: ext,
-    acceptedContacts: ext.contacts,
+    decisions: includeAllDecisions(ext),
   });
   const saved = await reocs.saveRecord(rec);
   assert.equal(saved.ok, true);
@@ -716,7 +738,7 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   };
   const ext1 = extractReocFromManual(manualV1);
   const save1 = await reocs.saveRecord(
-    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV1, extraction: ext1, acceptedContacts: ext1.contacts }),
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV1, extraction: ext1, decisions: includeAllDecisions(ext1) }),
   );
   assert.equal(save1.ok, true);
 
@@ -739,7 +761,7 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   };
   const ext2 = extractReocFromManual(casaInst);
   const save2 = await reocs.saveRecord(
-    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: casaInst, extraction: ext2, acceptedContacts: ext2.contacts }),
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: casaInst, extraction: ext2, decisions: includeAllDecisions(ext2) }),
   );
   assert.equal(save2.ok, true);
 
@@ -752,7 +774,7 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   };
   const ext3 = extractReocFromManual(manualV2);
   const save3 = await reocs.saveRecord(
-    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV2, extraction: ext3, acceptedContacts: ext3.contacts }),
+    buildReocRecordFromExtraction({ linkedReocLabel: reocLabel, index: manualV2, extraction: ext3, decisions: includeAllDecisions(ext3) }),
   );
   assert.equal(save3.ok, true);
 
@@ -763,6 +785,376 @@ test('Phase 4: saving a manual followed by a CASA instrument and newer manual me
   assert.ok(linked.approvals.some((a) => a.instrumentNumber === 'CASA.EVLOS.0123' && a.allows === 'EVLOS class 1'));
   assert.equal(linked.keyPeople.find((p) => /Casey Sample/.test(p.name)).possiblyOutOfDate, true);
   assert.equal(linked.keyPeople.find((p) => /Jordan Sample/.test(p.name)).possiblyOutOfDate, false);
+});
+
+test('Phase 1 safety: instrument revisions stay separate, unconfirmed, and older revisions cannot overwrite newer', () => {
+  const rev1Index = makeIndex(
+    [{
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0456',
+        'Revision Number: 1',
+        'Holder: Example Rotor Services Pty Ltd',
+        'This instrument commences on 1 January 2025 and is repealed at the end of 31 December 2027.',
+        'Schedule 1 — Conditions',
+        '1. Operations must remain within visual line of sight of an observer.',
+      ].join('\n'),
+    }],
+    { manualTitle: 'Example EVLOS Rev 1', manualVersion: '1', effectiveDateNote: '1 January 2025' },
+  );
+  const rev2Index = makeIndex(
+    [{
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0456',
+        'Revision Number: 2',
+        'Holder: Example Rotor Services Pty Ltd',
+        'This instrument commences on 1 June 2026 and is repealed at the end of 30 June 2029.',
+        'Schedule 1 — Conditions',
+        '1. Operations must remain within visual line of sight of a trained observer.',
+        '2. Radio communication must be maintained continuously.',
+      ].join('\n'),
+    }],
+    { manualTitle: 'Example EVLOS Rev 2', manualVersion: '2', effectiveDateNote: '1 June 2026' },
+  );
+
+  const ext1 = extractReocFromManual(rev1Index);
+  const ext2 = extractReocFromManual(rev2Index);
+  assert.equal(ext1.approvals[0].revision, '1', 'Revision Number must extract "1", not "Number"');
+  assert.equal(ext2.approvals[0].revision, '2');
+  assert.equal(ext2.approvals[0].conditions.length, 2);
+
+  // Confirm Rev 1, then merge Rev 2 -> Rev 2 must stay separate and UNCONFIRMED; Rev 1 becomes superseded
+  const rec1 = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: rev1Index,
+    extraction: ext1,
+    decisions: includeAllDecisions(ext1),
+  });
+  rec1.approvals[0].confirmedByUser = true;
+
+  const rec2 = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: rev2Index,
+    extraction: ext2,
+    decisions: includeAllDecisions(ext2),
+  });
+  const mergedForward = mergeReocRecords(rec1, rec2, new Date('2026-12-22T00:00:00Z'));
+  assert.equal(mergedForward.approvals.length, 2, 'different revisions must remain separate entries');
+  const mergedRev1 = mergedForward.approvals.find((a) => a.revision === '1');
+  const mergedRev2 = mergedForward.approvals.find((a) => a.revision === '2');
+  assert.equal(mergedRev1.superseded, true, 'older revision should be marked superseded');
+  assert.equal(mergedRev2.confirmedByUser, false, 'new revision must NOT inherit confirmation from older revision');
+  assert.equal(mergedRev2.superseded, false);
+  assert.notEqual(
+    mergedForward.operationStatuses['EVLOS class 1'],
+    'Approval on file',
+    'superseded Rev 1 and unconfirmed Rev 2 must not produce Approval on file',
+  );
+
+  // Now merge older Rev 1 after confirmed Rev 2 -> Rev 2 must remain active and confirmed, Rev 1 superseded
+  mergedRev2.confirmedByUser = true;
+  const mergedBackward = mergeReocRecords(mergedForward, rec1, new Date('2026-12-22T00:00:00Z'));
+  const backRev1 = mergedBackward.approvals.find((a) => a.revision === '1');
+  const backRev2 = mergedBackward.approvals.find((a) => a.revision === '2');
+  assert.equal(backRev2.confirmedByUser, true);
+  assert.equal(backRev2.superseded, false, 'importing an older revision must not supersede a newer one');
+  assert.equal(backRev1.superseded, true);
+
+  // Three revisions out of order: confirmed Rev 2 -> unconfirmed Rev 3 -> older Rev 1
+  const rev3Index = makeIndex(
+    [{
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0456',
+        'Revision Number: 3',
+        'Holder: Example Rotor Services Pty Ltd',
+        'This instrument commences on 1 November 2026 and is repealed at the end of 30 November 2029.',
+      ].join('\n'),
+    }],
+    { manualTitle: 'Example EVLOS Rev 3', manualVersion: '3', effectiveDateNote: '1 November 2026' },
+  );
+  const ext3 = extractReocFromManual(rev3Index);
+  const rec3 = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: rev3Index,
+    extraction: ext3,
+    decisions: includeAllDecisions(ext3),
+  });
+  const rec2Confirmed = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: rev2Index,
+    extraction: ext2,
+    decisions: includeAllDecisions(ext2),
+  });
+  rec2Confirmed.approvals[0].confirmedByUser = true;
+  const merged2Then3 = mergeReocRecords(rec2Confirmed, rec3, new Date('2026-12-22T00:00:00Z'));
+  const merged2Then3Then1 = mergeReocRecords(merged2Then3, rec1, new Date('2026-12-22T00:00:00Z'));
+  assert.equal(merged2Then3Then1.approvals.find((a) => a.revision === '1').superseded, true);
+  assert.equal(merged2Then3Then1.approvals.find((a) => a.revision === '2').superseded, true, 'middle Rev 2 must stay superseded after importing older Rev 1');
+  assert.equal(merged2Then3Then1.approvals.find((a) => a.revision === '3').superseded, false);
+  assert.equal(merged2Then3Then1.approvals.find((a) => a.revision === '3').confirmedByUser, false);
+  assert.notEqual(
+    merged2Then3Then1.operationStatuses['EVLOS class 1'],
+    'Approval on file',
+    'superseded middle Rev 2 must never reactivate Approval on file',
+  );
+});
+
+test('Phase 1 safety: unreadable expiry never counts as Approval on file and v1 migration resets confirmations', async () => {
+  const unknownExpiry = approvalExpiryStatus('TBC', new Date('2026-12-22T00:00:00Z'));
+  assert.equal(unknownExpiry.state, 'unknown');
+  assert.match(unknownExpiry.message, /Expiry not readable: check/i);
+
+  const invalidCalendar = approvalExpiryStatus('31/02/2028', new Date('2026-12-22T00:00:00Z'));
+  assert.equal(invalidCalendar.state, 'unknown');
+
+  const status = computeOperationStatus({
+    operation: 'EVLOS class 1',
+    approvals: [{
+      id: 'a-unknown',
+      instrumentNumber: 'CASA.EVLOS.0999',
+      revision: '1',
+      holder: 'Example Rotor Services',
+      allows: 'EVLOS class 1',
+      startDate: '1 January 2026',
+      expiryDate: 'TBC',
+      conditions: [],
+      approvedAircraft: [],
+      confirmedByUser: true,
+      superseded: false,
+      sourceDocument: 'Example Instrument',
+      sourcePage: 1,
+    }],
+    listedInManual: false,
+    hasProcedures: true,
+    missingInContents: false,
+    now: new Date('2026-12-22T00:00:00Z'),
+  });
+  assert.notEqual(status, 'Approval on file', 'unreadable expiry must never produce Approval on file');
+
+  // Legacy v1 doc with confirmedByUser: true must migrate to v2 with confirmedByUser reset to false
+  const kv = new Map();
+  const legacyIndex = makeIndex(
+    [{
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0123',
+        'Revision: 2',
+        'Holder: Example Rotor Services Pty Ltd',
+        'ARN: 0000001',
+        'This instrument commences on 1 May 2026 and is repealed at the end of 30 April 2029.',
+      ].join('\n'),
+    }],
+    { manualTitle: 'Legacy Instrument', manualVersion: '2', effectiveDateNote: '1 May 2026' },
+  );
+  const legacyExt = extractReocFromManual(legacyIndex);
+  const legacyRecord = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index: legacyIndex,
+    extraction: legacyExt,
+    decisions: includeAllDecisions(legacyExt),
+  });
+  legacyRecord.approvals[0].confirmedByUser = true;
+  legacyRecord.operationStatuses['EVLOS class 1'] = 'Approval on file';
+  const legacyV1 = {
+    version: 1,
+    revision: 3,
+    records: [legacyRecord],
+  };
+  kv.set(REOC_RECORDS_KEY, JSON.stringify(legacyV1));
+  const migrated = readReocRecords(JSON.stringify(legacyV1));
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.records[0].approvals[0].confirmedByUser, false);
+  assert.notEqual(
+    migrated.records[0].operationStatuses['EVLOS class 1'],
+    'Approval on file',
+    'v1->v2 migration must recompute operationStatuses so stale Approval on file is cleared',
+  );
+
+  const store = createReocStore({
+    async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
+    async setItem(key, value) { kv.set(key, value); },
+  });
+  await store.ready;
+  assert.equal(store.get().reconfirmationRequired, true);
+  assert.equal(store.get().doc.records[0].approvals[0].confirmedByUser, false);
+});
+
+test('Phase 1 safety: ReOC extraction requires explicit Include/Skip per item and filters false-positive people, contacts, requirements, and definitions', () => {
+  const index = makeIndex([
+    {
+      pageNumber: 1,
+      method: 'embedded-text',
+      text: [
+        'RISK MATRIX',
+        'Likely   4   Rare   1   2023-08-15',
+        'August 2023   Job 884210   DJI Matrice 30T',
+        'Chief Remote Pilot The',
+        'Chief Remote Pilot NOTE: A copy of this page must be kept on site.',
+        'KEY PERSONNEL',
+        'Chief Remote Pilot   Taylor Sample   ARN 0000099   10 May 2026',
+        'Operations Desk Phone   02 9000 0000',
+        'EVLOS OPERATIONS',
+        '1. The remote pilot must maintain continuous radio contact with',
+        'the observer throughout the flight.',
+        '2. The crew must not operate unless',
+      ].join('\n'),
+    },
+    {
+      pageNumber: 2,
+      method: 'embedded-text',
+      text: [
+        'Instrument number CASA.EVLOS.0777',
+        'Revision Number: 3',
+        'Definitions',
+        'DJI Matrice 30T means an example multirotor mentioned only in definitions.',
+        'Approved aircraft:',
+        'DJI Mavic 3 Enterprise multirotor',
+        'Schedule 1 — Conditions',
+        '1. Flights must remain clear of cloud.',
+      ].join('\n'),
+    },
+  ]);
+
+  const extraction = extractReocFromManual(index);
+  assert.equal(extraction.keyPeople.length, 1);
+  assert.equal(extraction.keyPeople[0].name, 'Taylor Sample');
+  assert.equal(extraction.contacts.length, 1);
+  assert.equal(extraction.contacts[0].number, '02 9000 0000');
+  assert.ok(
+    extraction.requirements.some((r) => /continuous radio contact with the observer/i.test(r.exactWording) && r.operation === 'EVLOS class 1'),
+    'wrapped requirement sentence should be reconstructed and tagged from section heading',
+  );
+  assert.equal(
+    extraction.requirements.some((r) => /must not operate unless$/i.test(r.exactWording)),
+    false,
+    'incomplete trailing fragment must be discarded',
+  );
+  assert.equal(extraction.approvals[0].revision, '3');
+  assert.deepEqual(extraction.approvals[0].approvedAircraft, ['DJI Mavic 3 Enterprise multirotor']);
+
+  // Empty decisions must be rejected
+  const emptyDecisions = {
+    keyPeople: {},
+    contacts: {},
+    approvals: {},
+    requirements: {},
+    disagreements: {},
+    listedApprovals: {},
+  };
+  assert.ok(getUnreviewedReocItems(extraction, emptyDecisions).length > 0);
+  assert.throws(
+    () => buildReocRecordFromExtraction({
+      linkedReocLabel: 'Example Rotor Services',
+      index,
+      extraction,
+      decisions: emptyDecisions,
+    }),
+    /Review or skip/i,
+  );
+
+  // Explicit skip of people/contacts while including approval saves only the included items
+  const selectiveDecisions = {
+    identity: 'skip',
+    keyPeople: Object.fromEntries(extraction.keyPeople.map((p) => [p.id, 'skip'])),
+    contacts: Object.fromEntries(extraction.contacts.map((c) => [c.id, 'skip'])),
+    approvals: Object.fromEntries(extraction.approvals.map((a) => [a.id, 'include'])),
+    requirements: Object.fromEntries(extraction.requirements.map((r) => [r.id, 'include'])),
+    disagreements: Object.fromEntries(extraction.disagreements.map((d) => [d.id, 'skip'])),
+    listedApprovals: Object.fromEntries(extraction.listedApprovalsInManual.map((op) => [op, 'skip'])),
+  };
+  const saved = buildReocRecordFromExtraction({
+    linkedReocLabel: 'Example Rotor Services',
+    index,
+    extraction,
+    decisions: selectiveDecisions,
+  });
+  assert.equal(saved.keyPeople.length, 0);
+  assert.equal(saved.contacts.length, 0);
+  assert.equal(saved.approvals.length, 1);
+  assert.equal(saved.approvals[0].confirmedByUser, false);
+  assert.ok(saved.requirements.length >= 1);
+});
+
+test('Phase 1 document viewing: DOCX renders headings, lists, and tables locally and browser blob:/data: files skip native file reader', async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Operating Limits</w:t></w:r></w:p>
+        <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Maintain 30 m from uninvolved people</w:t></w:r></w:p>
+        <w:tbl>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Aircraft</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>Max Distance</w:t></w:r></w:p></w:tc>
+          </w:tr>
+          <w:tr>
+            <w:tc><w:p><w:r><w:t>Example Multirotor</w:t></w:r></w:p></w:tc>
+            <w:tc><w:p><w:r><w:t>500 m</w:t></w:r></w:p></w:tc>
+          </w:tr>
+        </w:tbl>
+      </w:body>
+    </w:document>`;
+  const docxBytes = zipSync({ 'word/document.xml': strToU8(xml) });
+  const base64Docx = Buffer.from(docxBytes).toString('base64');
+
+  // Native DOCX view
+  const nativeDocx = await loadLocalDocumentForViewing(
+    { fileName: 'example-manual.docx', mimeType: DOCX_MIME_TYPE, localUri: 'file:///app/example-manual.docx' },
+    {
+      platformOs: 'ios',
+      readNativeBase64: async () => base64Docx,
+      readNativeText: async () => { throw new Error('Should not read DOCX as plain text'); },
+    },
+  );
+  assert.equal(nativeDocx.kind, 'docx');
+  assert.equal(nativeDocx.notice, DOCX_VIEWER_NOTICE);
+  assert.ok(nativeDocx.blocks.some((b) => b.kind === 'heading' && b.text === 'Operating Limits'));
+  assert.ok(nativeDocx.blocks.some((b) => b.kind === 'list-item' && /30 m/.test(b.text)));
+  assert.ok(nativeDocx.blocks.some((b) => b.kind === 'table-row' && b.cells[0] === 'Example Multirotor' && b.cells[1] === '500 m'));
+
+  // Browser blob: text view must never touch native reader
+  let nativeCalled = false;
+  const webText = await loadLocalDocumentForViewing(
+    { fileName: 'notes.txt', mimeType: 'text/plain', localUri: 'blob:https://example.invalid/abc-123' },
+    {
+      platformOs: 'web',
+      fetchImpl: async () => ({ ok: true, text: async () => '# Notes\n- Check battery\n' }),
+      readNativeText: async () => { nativeCalled = true; return ''; },
+    },
+  );
+  assert.equal(nativeCalled, false);
+  assert.equal(webText.kind, 'text');
+  assert.match(webText.text, /Check battery/);
+
+  // Browser data: DOCX view must never touch native reader
+  const webDocx = await loadLocalDocumentForViewing(
+    { fileName: 'example-manual.docx', mimeType: DOCX_MIME_TYPE, localUri: `data:${DOCX_MIME_TYPE};base64,${base64Docx}` },
+    {
+      platformOs: 'web',
+      fetchImpl: async () => ({
+        ok: true,
+        arrayBuffer: async () => docxBytes.buffer.slice(docxBytes.byteOffset, docxBytes.byteOffset + docxBytes.byteLength),
+      }),
+      readNativeBase64: async () => { nativeCalled = true; return ''; },
+    },
+  );
+  assert.equal(nativeCalled, false);
+  assert.equal(webDocx.kind, 'docx');
+  assert.ok(webDocx.blocks.some((b) => b.kind === 'heading' && b.text === 'Operating Limits'));
+
+  // Non-local remote URLs must be rejected
+  await assert.rejects(
+    () => loadLocalDocumentForViewing(
+      { fileName: 'remote.txt', mimeType: 'text/plain', localUri: 'https://example.invalid/remote.txt' },
+      { platformOs: 'web', fetchImpl: async () => ({ ok: true, text: async () => 'nope' }) },
+    ),
+    /local browser files/i,
+  );
 });
 
 test('private PDF profile extraction skips cleanly when private fixtures are absent', (t) => {

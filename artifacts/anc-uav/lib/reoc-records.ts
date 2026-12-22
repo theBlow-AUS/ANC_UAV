@@ -229,11 +229,24 @@ export function readReocRecords(raw: string): ReocRecordsDoc {
         }),
       };
     });
-    return reocRecordsDocSchema.parse({
+    const migrated = reocRecordsDocSchema.parse({
       ...doc,
       version: REOC_RECORDS_SCHEMA_VERSION,
       records,
     });
+    for (const record of migrated.records) {
+      for (const op of REOC_OPERATIONS) {
+        const previousStatus = record.operationStatuses[op];
+        record.operationStatuses[op] = computeOperationStatus({
+          operation: op,
+          approvals: record.approvals,
+          listedInManual: previousStatus === 'Listed only' || previousStatus === 'Approval on file',
+          hasProcedures: record.requirements.some((r) => r.operation === op),
+          missingInContents: previousStatus === 'Not supplied',
+        });
+      }
+    }
+    return migrated;
   }
   return reocRecordsDocSchema.parse(parsed);
 }

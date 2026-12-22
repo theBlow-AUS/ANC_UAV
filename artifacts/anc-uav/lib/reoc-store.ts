@@ -19,6 +19,7 @@ export type ReocStoreState = {
   doc: ReocRecordsDoc | null;
   hydrated: boolean;
   readBlocked: boolean;
+  reconfirmationRequired: boolean;
   error: string | null;
 };
 
@@ -35,17 +36,41 @@ export function createReocStore(storage: KV) {
     doc: null,
     hydrated: false,
     readBlocked: false,
+    reconfirmationRequired: false,
     error: null,
   };
   const subscribers = new Set<() => void>();
   const emit = () => subscribers.forEach((f) => f());
   let chain: Promise<unknown>;
 
+  function hadLegacyConfirmedApprovals(raw: string | null): boolean {
+    if (!raw) return false;
+    try {
+      const parsed = JSON.parse(raw) as { version?: unknown; records?: Array<{ approvals?: Array<{ confirmedByUser?: unknown }> }> };
+      if (parsed.version !== 1 || !Array.isArray(parsed.records)) return false;
+      return parsed.records.some(
+        (record) => Array.isArray(record.approvals) && record.approvals.some((a) => a.confirmedByUser === true),
+      );
+    } catch {
+      return false;
+    }
+  }
+
   async function load() {
     try {
       const raw = await storage.getItem(REOC_RECORDS_KEY);
+      const resetLegacyConfirmations = hadLegacyConfirmedApprovals(raw);
       const doc = raw === null ? emptyReocRecordsDoc() : readReocRecords(raw);
-      state = { doc, hydrated: true, readBlocked: false, error: null };
+      if (raw !== null && resetLegacyConfirmations) {
+        await storage.setItem(REOC_RECORDS_KEY, JSON.stringify(doc)).catch(() => undefined);
+      }
+      state = {
+        doc,
+        hydrated: true,
+        readBlocked: false,
+        reconfirmationRequired: resetLegacyConfirmations,
+        error: null,
+      };
     } catch {
       state = {
         ...state,
@@ -76,7 +101,13 @@ export function createReocStore(storage: KV) {
         next.doc.revision = state.doc.revision + 1;
         const validated = readReocRecords(JSON.stringify(next.doc));
         await storage.setItem(REOC_RECORDS_KEY, JSON.stringify(validated));
-        state = { doc: validated, hydrated: true, readBlocked: false, error: null };
+        state = {
+          doc: validated,
+          hydrated: true,
+          readBlocked: false,
+          reconfirmationRequired: false,
+          error: null,
+        };
         emit();
         return { ok: true, recordId: next.recordId };
       } catch (e) {

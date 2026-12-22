@@ -788,6 +788,9 @@ export function mergeReocRecords(
     );
   }
   const approvals = Array.from(approvalMap.values());
+  for (const approval of approvals) {
+    approval.superseded = false;
+  }
   for (let leftIndex = 0; leftIndex < approvals.length; leftIndex += 1) {
     for (let rightIndex = leftIndex + 1; rightIndex < approvals.length; rightIndex += 1) {
       const left = approvals[leftIndex];
@@ -795,8 +798,8 @@ export function mergeReocRecords(
       if (left.instrumentNumber.trim().toLowerCase() !== right.instrumentNumber.trim().toLowerCase()) continue;
       const order = compareApprovalVersion(left, right);
       if (order === null || order === 0) continue;
-      left.superseded = order < 0;
-      right.superseded = order > 0;
+      if (order < 0) left.superseded = true;
+      else right.superseded = true;
     }
   }
   approvals.splice(40);

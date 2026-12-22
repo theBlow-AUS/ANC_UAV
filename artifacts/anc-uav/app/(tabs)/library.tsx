@@ -7,6 +7,7 @@ import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '@/c
 import { useColors } from '@/hooks/useColors';
 import { useAppData } from '@/context/AppDataContext';
 import { deleteImportedFile, pickAndImportContent } from '@/lib/imports';
+import { isDocxFile } from '@/lib/docx-extractor';
 import { deleteManualAnalysisIndex } from '@/lib/manual-analysis-storage';
 
 export default function LibraryScreen() {
@@ -223,7 +224,13 @@ export default function LibraryScreen() {
               testID={`analyze-imported-manual-${document.id}`}
             />
             <ActionButton
-              label={document.mimeType === 'application/pdf' ? 'Open device preview' : 'Read text'}
+              label={
+                document.mimeType === 'application/pdf'
+                  ? 'Open device preview'
+                  : isDocxFile(document.fileName, document.mimeType)
+                    ? 'View Word document'
+                    : 'Read text'
+              }
               icon="external-link"
               secondary
               onPress={() => {
