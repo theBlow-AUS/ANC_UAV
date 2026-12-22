@@ -45,3 +45,17 @@ storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/conversation:3229d65c-e
 storage_version_token = "1794221831410708"
 content_type = "text/markdown"
 source_uri = "file://deliverables/rfs-rpas-first-build-checklist.md"
+
+[[outputs]]
+id = "lr-JZh-KWtk0VQKUgBWAX"
+uri = "file://docs/REOC_MANUAL_UPDATE_PHASES_1-5_REPORT.md"
+type = "text"
+title = "ANC UAV ReOC manual update report, Phases 1–5"
+description = "Markdown implementation handoff for Claude, including features, safety and privacy boundaries, verification, hardware-test status, and the known DOCX Library viewing issue."
+logical_id = "2c0da0e8-feb9-4255-80ba-008816fb09ad"
+content_hash = "sha256:4d847b24726a3fe3f9aab720c3f7445e42263c5b810bc885dd0a925d72fa55c0"
+size = 13648
+mtime_ms = 1797932259875
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:4de72e15-2a23-49a8-aebf-af5b42fcfe4f/2c0da0e8-feb9-4255-80ba-008816fb09ad/41a12b91-20ce-4543-9f49-7935da737e20"
+storage_version_token = "1797932275907965"
+content_type = "text/markdown"
