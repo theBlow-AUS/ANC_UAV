@@ -74,14 +74,25 @@ export type ManualSourceMetadata = {
   effectiveDateNote: string;
   rightsNote: string;
   rightsConfirmed: boolean;
+  documentSetId?: string;
+  documentSetLabel?: string;
+  partNumber?: number;
+  partCount?: number;
 };
 
-export type ManualPageMethod = 'embedded-text' | 'vision-ocr' | 'plain-text' | 'empty';
+export type ManualPageMethod =
+  | 'embedded-text'
+  | 'vision-ocr'
+  | 'embedded-and-ocr'
+  | 'plain-text'
+  | 'empty';
 
 export type ExtractedManualPage = {
   pageNumber: number | null;
   method: ManualPageMethod;
   text: string;
+  imageCoverage?: number;
+  ocrSkippedImageHeavy?: boolean;
 };
 
 export type ManualCandidateKind =

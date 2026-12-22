@@ -23,10 +23,12 @@ import type {
 import {
   buildManualAnalysisIndex,
   buildManualPackDraft,
+  mergeReviewDecisions,
   validateManualMetadata,
 } from '../lib/manual-analysis-model';
 import {
   deleteManualAnalysisIndex,
+  exportExtractedManualText,
   extractManualPages,
   loadManualAnalysisIndex,
   ManualAnalysisCancelledError,
@@ -146,6 +148,18 @@ export default function ManualAnalysisScreen() {
     [document, packs],
   );
 
+  const documentSetParts = useMemo(() => {
+    const setId = metadata?.documentSetId?.trim();
+    if (!setId) return [];
+    return localDocuments
+      .filter((item) => item.manualMetadata?.documentSetId?.trim() === setId)
+      .sort(
+        (a, b) =>
+          (a.manualMetadata?.partNumber ?? Number.MAX_SAFE_INTEGER) -
+          (b.manualMetadata?.partNumber ?? Number.MAX_SAFE_INTEGER),
+      );
+  }, [localDocuments, metadata?.documentSetId]);
+
   function updateMetadata<K extends keyof ManualSourceMetadata>(
     key: K,
     value: ManualSourceMetadata[K],
@@ -195,7 +209,7 @@ export default function ManualAnalysisScreen() {
     return nextIndex;
   }
 
-  async function analyzeManual() {
+  async function runManualExtraction() {
     if (!document || !metadata || processing) return;
     const validationError = validateDraft();
     if (validationError) {
@@ -208,6 +222,7 @@ export default function ManualAnalysisScreen() {
     setProgress({ completedPages: 0, totalPages: 0 });
     setError('');
     setNotice('');
+    const previousIndex = analysis;
     const metadataSaved = await updateLocalDocument({
       ...document,
       title: metadata.manualTitle,
@@ -229,7 +244,7 @@ export default function ManualAnalysisScreen() {
         setProgress,
         () => cancelRequested.current,
       );
-      const nextIndex = buildManualAnalysisIndex({
+      const rawIndex = buildManualAnalysisIndex({
         documentId: document.id,
         sourceFileName: document.fileName,
         sourceMimeType: document.mimeType,
@@ -237,9 +252,15 @@ export default function ManualAnalysisScreen() {
         metadata,
         pages: extracted.pages,
       });
+      const nextIndex = previousIndex ? mergeReviewDecisions(previousIndex, rawIndex) : rawIndex;
       await persistIndex(nextIndex);
+      const preservedCount = previousIndex
+        ? nextIndex.candidates.filter((candidate) => candidate.status !== 'review-required').length
+        : 0;
       setNotice(
-        `${nextIndex.pages.length} source page${nextIndex.pages.length === 1 ? '' : 's'} indexed · ${nextIndex.candidates.length} suggestions need review.`,
+        previousIndex
+          ? `${nextIndex.pages.length} source page${nextIndex.pages.length === 1 ? '' : 's'} re-indexed · ${preservedCount} unchanged review decision${preservedCount === 1 ? '' : 's'} kept.`
+          : `${nextIndex.pages.length} source page${nextIndex.pages.length === 1 ? '' : 's'} indexed · ${nextIndex.candidates.length} suggestions need review.`,
       );
     } catch (analysisError) {
       if (analysisError instanceof ManualAnalysisCancelledError) {
@@ -261,6 +282,42 @@ export default function ManualAnalysisScreen() {
       }
     } finally {
       setProcessing(false);
+    }
+  }
+
+  function requestAnalyzeManual() {
+    if (!document || !metadata || processing) return;
+    if (!analysis) {
+      void runManualExtraction();
+      return;
+    }
+    Alert.alert(
+      'Re-extract from source?',
+      'Unchanged passages keep their saved review decisions. New or changed passages will be marked for review again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Re-extract',
+          onPress: () => void runManualExtraction(),
+        },
+      ],
+    );
+  }
+
+  async function handleExportExtractedText() {
+    if (!analysis) return;
+    setError('');
+    try {
+      const exported = await exportExtractedManualText(analysis);
+      if (exported) {
+        setNotice('Extracted manual text exported from this device.');
+      }
+    } catch (exportError) {
+      setError(
+        exportError instanceof Error
+          ? exportError.message
+          : 'Extracted text could not be exported from this device.',
+      );
     }
   }
 
@@ -436,6 +493,69 @@ export default function ManualAnalysisScreen() {
           placeholder="Enter the manual's declared date, or Unknown"
         />
         <TextField
+          label="Document set name (optional, for split manuals)"
+          value={metadata.documentSetLabel ?? ''}
+          maxLength={200}
+          editable={!processing}
+          onChangeText={(value) => {
+            const trimmed = value.trim();
+            const setId = trimmed
+              ? trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120)
+              : undefined;
+            if (!document || !metadata) return;
+            setDraftState({
+              documentId: document.id,
+              value: {
+                ...metadata,
+                documentSetLabel: value || undefined,
+                documentSetId: setId,
+              },
+            });
+            if (analysis) setReviewDirty(true);
+          }}
+          placeholder="Group multi-part PDFs, e.g. SLSS Operations Manual 7.2"
+        />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="Part number"
+              value={metadata.partNumber ? String(metadata.partNumber) : ''}
+              keyboardType="number-pad"
+              maxLength={2}
+              editable={!processing}
+              onChangeText={(value) => {
+                const parsed = Number.parseInt(value.replace(/[^0-9]/g, ''), 10);
+                updateMetadata('partNumber', Number.isInteger(parsed) && parsed > 0 ? parsed : undefined);
+              }}
+              placeholder="e.g. 1"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TextField
+              label="Total parts"
+              value={metadata.partCount ? String(metadata.partCount) : ''}
+              keyboardType="number-pad"
+              maxLength={2}
+              editable={!processing}
+              onChangeText={(value) => {
+                const parsed = Number.parseInt(value.replace(/[^0-9]/g, ''), 10);
+                updateMetadata('partCount', Number.isInteger(parsed) && parsed > 0 ? parsed : undefined);
+              }}
+              placeholder="e.g. 3"
+            />
+          </View>
+        </View>
+        {documentSetParts.length > 1 ? (
+          <Callout title={`Document set: ${metadata.documentSetLabel ?? metadata.documentSetId}`}>
+            {documentSetParts
+              .map(
+                (part) =>
+                  `${part.manualMetadata?.partNumber ? `Part ${part.manualMetadata.partNumber}` : 'Part'}: ${part.title} (${part.analysisStatus === 'ready' ? 'indexed' : 'not indexed'})`,
+              )
+              .join('\n')}
+          </Callout>
+        ) : null}
+        <TextField
           label="Why may this file be stored offline?"
           value={metadata.rightsNote}
           multiline
@@ -485,10 +605,20 @@ export default function ManualAnalysisScreen() {
         <ActionButton
           label={processing ? 'Extracting locally…' : analysis ? 'Re-extract from source' : 'Extract and analyze'}
           icon="file-text"
-          onPress={() => void analyzeManual()}
+          onPress={requestAnalyzeManual}
           disabled={processing}
           testID="analyze-manual"
         />
+        {analysis ? (
+          <ActionButton
+            label="Export extracted text"
+            icon="share"
+            secondary
+            onPress={() => void handleExportExtractedText()}
+            disabled={processing}
+            testID="export-extracted-manual-text"
+          />
+        ) : null}
         {processing ? (
           <>
             <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>

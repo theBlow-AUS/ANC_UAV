@@ -1,5 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import { Platform, Share } from 'react-native';
 import {
+  formatExtractedManualTextExport,
   MAX_MANUAL_PAGES,
   MAX_MANUAL_TEXT_CHARACTERS,
 } from './manual-analysis-model';
@@ -33,6 +35,7 @@ const candidateStatuses = new Set<ManualCandidateStatus>([
 const pageMethods = new Set<ManualPageMethod>([
   'embedded-text',
   'vision-ocr',
+  'embedded-and-ocr',
   'plain-text',
   'empty',
 ]);
@@ -79,7 +82,20 @@ function parseMetadata(value: unknown): ManualSourceMetadata {
   if (typeof value.rightsConfirmed !== 'boolean') {
     throw new Error('The saved manual storage-rights confirmation is invalid.');
   }
-  return { ...result, rightsConfirmed: value.rightsConfirmed };
+  const metadata: ManualSourceMetadata = { ...result, rightsConfirmed: value.rightsConfirmed };
+  if (typeof value.documentSetId === 'string' && value.documentSetId.length <= 120) {
+    metadata.documentSetId = value.documentSetId;
+  }
+  if (typeof value.documentSetLabel === 'string' && value.documentSetLabel.length <= 200) {
+    metadata.documentSetLabel = value.documentSetLabel;
+  }
+  if (Number.isInteger(value.partNumber) && Number(value.partNumber) >= 1 && Number(value.partNumber) <= 50) {
+    metadata.partNumber = Number(value.partNumber);
+  }
+  if (Number.isInteger(value.partCount) && Number(value.partCount) >= 1 && Number(value.partCount) <= 50) {
+    metadata.partCount = Number(value.partCount);
+  }
+  return metadata;
 }
 
 export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex {
@@ -106,11 +122,18 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
     if (typeof item.method !== 'string' || !pageMethods.has(item.method as ManualPageMethod)) {
       throw new Error('A saved manual extraction method is invalid.');
     }
-    return {
+    const page: ExtractedManualPage = {
       pageNumber: pageNumber as number | null,
       method: item.method as ManualPageMethod,
       text: boundedString(item.text, 'Extracted page text', MAX_MANUAL_TEXT_CHARACTERS),
     };
+    if (typeof item.imageCoverage === 'number' && Number.isFinite(item.imageCoverage) && item.imageCoverage >= 0 && item.imageCoverage <= 1) {
+      page.imageCoverage = item.imageCoverage;
+    }
+    if (typeof item.ocrSkippedImageHeavy === 'boolean') {
+      page.ocrSkippedImageHeavy = item.ocrSkippedImageHeavy;
+    }
+    return page;
   });
   const textLength = pages.reduce((sum, page) => sum + page.text.length, 0);
   if (textLength > MAX_MANUAL_TEXT_CHARACTERS) {
@@ -295,4 +318,37 @@ export async function deleteManualAnalysisIndex(fileUri?: string) {
   if (!fileUri) return;
   const info = await FileSystem.getInfoAsync(fileUri);
   if (info.exists) await FileSystem.deleteAsync(fileUri, { idempotent: true });
+}
+
+export async function exportExtractedManualText(index: ManualAnalysisIndex) {
+  const text = formatExtractedManualTextExport(index);
+  const safeName = (index.metadata.manualTitle || 'manual')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'manual';
+  const fileName = `${safeName}-extracted-text.txt`;
+
+  if (Platform.OS === 'web') {
+    if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      return true;
+    }
+    throw new Error('File export is not available in this browser environment.');
+  }
+
+  const cacheDir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+  if (!cacheDir) throw new Error('Device temporary storage is not available for export.');
+  const uri = `${cacheDir}${fileName}`;
+  await FileSystem.writeAsStringAsync(uri, text, { encoding: FileSystem.EncodingType.UTF8 });
+  const result = await Share.share(
+    Platform.OS === 'ios' ? { url: uri, title: fileName } : { message: text, title: fileName },
+  );
+  return result.action !== Share.dismissedAction;
 }

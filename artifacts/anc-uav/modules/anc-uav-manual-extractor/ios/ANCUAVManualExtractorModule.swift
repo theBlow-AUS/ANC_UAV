@@ -36,22 +36,139 @@ public class ANCUAVManualExtractorModule: Module {
         .replacingOccurrences(of: "\u{0}", with: "")
         .trimmingCharacters(in: .whitespacesAndNewlines)
 
-      if embeddedText.count >= 32 {
-        return ["pageNumber": pageNumber, "method": "embedded-text", "text": embeddedText]
+      let bodyText = self.extractBodyTextExcludingHeaderFooter(from: page)
+      let imageCoverage = self.estimateImageCoverage(on: page)
+      let needsOcr = bodyText.count < 80 || imageCoverage >= 0.35
+
+      if !needsOcr && embeddedText.count >= 32 {
+        return [
+          "pageNumber": pageNumber,
+          "method": "embedded-text",
+          "text": embeddedText,
+          "imageCoverage": imageCoverage,
+        ]
       }
 
-      let recognizedText = try self.recognizeText(on: page)
-      if !recognizedText.isEmpty && recognizedText.count > embeddedText.count {
-        return ["pageNumber": pageNumber, "method": "vision-ocr", "text": recognizedText]
+      var recognizedText = ""
+      var ocrFailed = false
+      do {
+        recognizedText = try self.recognizeText(on: page)
+      } catch {
+        ocrFailed = true
       }
-      if !embeddedText.isEmpty {
-        return ["pageNumber": pageNumber, "method": "embedded-text", "text": embeddedText]
+
+      if !embeddedText.isEmpty && !recognizedText.isEmpty {
+        let combined = self.mergeEmbeddedAndOcrText(embedded: embeddedText, ocr: recognizedText)
+        return [
+          "pageNumber": pageNumber,
+          "method": "embedded-and-ocr",
+          "text": combined,
+          "imageCoverage": imageCoverage,
+        ]
       }
       if !recognizedText.isEmpty {
-        return ["pageNumber": pageNumber, "method": "vision-ocr", "text": recognizedText]
+        return [
+          "pageNumber": pageNumber,
+          "method": "vision-ocr",
+          "text": recognizedText,
+          "imageCoverage": imageCoverage,
+        ]
       }
-      return ["pageNumber": pageNumber, "method": "empty", "text": ""]
+      if !embeddedText.isEmpty {
+        var result: [String: Any] = [
+          "pageNumber": pageNumber,
+          "method": "embedded-text",
+          "text": embeddedText,
+          "imageCoverage": imageCoverage,
+        ]
+        if imageCoverage >= 0.35 || ocrFailed {
+          result["ocrSkippedImageHeavy"] = true
+        }
+        return result
+      }
+      return [
+        "pageNumber": pageNumber,
+        "method": "empty",
+        "text": "",
+        "imageCoverage": imageCoverage,
+        "ocrSkippedImageHeavy": imageCoverage >= 0.35 || ocrFailed,
+      ]
     }
+  }
+
+  private func extractBodyTextExcludingHeaderFooter(from page: PDFPage) -> String {
+    let bounds = page.bounds(for: .cropBox)
+    guard bounds.width > 0, bounds.height > 0 else { return "" }
+    let band = bounds.height * 0.12
+    let bodyRect = CGRect(
+      x: bounds.origin.x,
+      y: bounds.origin.y + band,
+      width: bounds.width,
+      height: max(1, bounds.height - band * 2)
+    )
+    return (page.selection(for: bodyRect)?.string ?? "")
+      .replacingOccurrences(of: "\u{0}", with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private func estimateImageCoverage(on page: PDFPage) -> Double {
+    guard let cgPage = page.pageRef, let dictionary = cgPage.dictionary else { return 0.0 }
+    var resources: CGPDFDictionaryRef?
+    guard CGPDFDictionaryGetDictionary(dictionary, "Resources", &resources), let res = resources else {
+      return 0.0
+    }
+    var xObjects: CGPDFDictionaryRef?
+    guard CGPDFDictionaryGetDictionary(res, "XObject", &xObjects), let xObj = xObjects else {
+      return 0.0
+    }
+
+    let pageBounds = page.bounds(for: .cropBox)
+    let pageArea = max(1.0, Double(pageBounds.width * pageBounds.height))
+    var totalImagePixels = 0.0
+    var imageCount = 0
+
+    let contextPtr = UnsafeMutablePointer<(Double, Int)>.allocate(capacity: 1)
+    contextPtr.initialize(to: (0.0, 0))
+    defer { contextPtr.deallocate() }
+
+    CGPDFDictionaryApplyFunction(xObj, { _, value, info in
+      guard let info = info else { return }
+      var stream: CGPDFStreamRef?
+      guard CGPDFObjectGetValue(value, .stream, &stream), let pdfStream = stream,
+            let streamDict = CGPDFStreamGetDictionary(pdfStream) else { return }
+      var subtype: UnsafePointer<Int8>?
+      guard CGPDFDictionaryGetName(streamDict, "Subtype", &subtype), let name = subtype,
+            String(cString: name) == "Image" else { return }
+      var width: CGPDFInteger = 0
+      var height: CGPDFInteger = 0
+      _ = CGPDFDictionaryGetInteger(streamDict, "Width", &width)
+      _ = CGPDFDictionaryGetInteger(streamDict, "Height", &height)
+      let ptr = info.assumingMemoryBound(to: (Double, Int).self)
+      ptr.pointee.0 += Double(max(0, width) * max(0, height))
+      ptr.pointee.1 += 1
+    }, contextPtr)
+
+    totalImagePixels = contextPtr.pointee.0
+    imageCount = contextPtr.pointee.1
+    if imageCount == 0 { return 0.0 }
+    let normalized = min(1.0, totalImagePixels / max(pageArea * 4.0, 1.0))
+    return max(normalized, totalImagePixels >= 120_000 ? 0.5 : 0.15)
+  }
+
+  private func mergeEmbeddedAndOcrText(embedded: String, ocr: String) -> String {
+    var seen = Set<String>()
+    var lines: [String] = []
+    for block in [embedded, ocr] {
+      for raw in block.components(separatedBy: .newlines) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { continue }
+        let normalized = trimmed.lowercased().replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        if seen.insert(normalized).inserted {
+          lines.append(trimmed)
+        }
+      }
+    }
+    return lines.joined(separator: "\n")
   }
 
   private func openPdf(_ fileUri: String) throws -> PDFDocument {

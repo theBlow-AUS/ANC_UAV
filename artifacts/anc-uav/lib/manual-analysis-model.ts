@@ -10,6 +10,7 @@ import type {
 export const MAX_MANUAL_PAGES = 200;
 export const MAX_MANUAL_TEXT_CHARACTERS = 900_000;
 export const MAX_MANUAL_CANDIDATES = 300;
+export const OPERATING_FIGURE_RESERVE = 120;
 export const MAX_MANUAL_PACK_JSON_CHARACTERS = 1_900_000;
 
 const RULE_SIGNAL =
@@ -23,43 +24,81 @@ const CHECKLIST_ACTION =
 const COMMUNICATION_SIGNAL =
   /\b(?:radio|frequency|frequencies|call sign|callsign|transmit|communications|communication|vhf|mhz|handover|readback)\b/i;
 const FIGURE_SIGNAL =
-  /\b(?:height|altitude|agl|separation|distance|range|wind|gust|visibility|cloud|rain|endurance|battery|mass|weight|limit|maximum|min(?:imum)?)\b/i;
+  /\b(?:height|altitude|agl|above\s+ground\s+level|high|ceiling|separation|vertically|horizontally|distance|range|wind|gust|visibility|cloud|rain|endurance|battery|mass|weight|limit|maximum|min(?:imum)?|within\s+\d+(?:[.,]\d+)?\s*(?:m|metres?|meters?|ft|feet|km|nm)|from\s+(?:any\s+)?(?:person|people|bystander|uninvolved|pilot|home|crewed|manned|aircraft|conventionally\s+piloted))\b/i;
 const FIGURE_VALUE =
   /\b\d+(?:[.,]\d+)?\s*(?:m|metres?|meters?|ft|feet|km|nm|kt|kts|knots|kg|%|°)\b/gi;
-
-const TOPIC_SIGNALS: Array<[string, RegExp]> = [
-  ['height', /\b(?:height|altitude|agl|ceiling)\b/i],
-  ['people-separation', /\b(?:people|person|bystander|uninvolved persons?)\b/i],
-  ['crewed-separation', /\b(?:crewed|manned) aircraft\b|\baircraft separation\b/i],
-  ['wind', /\b(?:wind|gust|crosswind)\b/i],
-  ['visibility', /\b(?:visibility|cloud base|rain|precipitation)\b/i],
-  ['endurance', /\b(?:endurance|battery|flight time)\b/i],
-  ['aircraft-distance', /\b(?:aircraft|home point|return point)\b/i],
-  ['distance', /\b(?:distance|separation|range|radius)\b/i],
-];
+const SENTENCE_HEADING_EXCLUSION =
+  /\b(?:must|shall|should|may|can|cannot|will|would|permitted|prohibited|required|maintain|exceed|exceeds|operate|operated|fly|flown|unless|except|including|where|when|if|is|are|be|not)\b/i;
+const CONTENTS_DOT_LEADER = /(?:\.{3,}|(?:\.\s){3,})\s*\d{1,4}\s*$/;
+const TABLE_DELIMITER = /\s{2,}|\t|\|/;
 
 type Passage = {
   text: string;
   pageNumber: number | null;
   section: string;
+  isTableRow?: boolean;
 };
 
 function hasLetter(text: string) {
   return /[a-z]/i.test(text);
 }
 
-function looksLikeHeading(line: string) {
+function isContentsLine(line: string) {
+  const text = line.trim();
+  if (!text) return false;
+  if (CONTENTS_DOT_LEADER.test(text)) return true;
+  if (/^table of contents$/i.test(text)) return true;
+  return false;
+}
+
+function isTableRowLine(line: string) {
+  const text = line.trim();
+  if (!text || isContentsLine(text)) return false;
+  if (!TABLE_DELIMITER.test(text)) return false;
+  const columns = text.split(TABLE_DELIMITER).map((col) => col.trim()).filter(Boolean);
+  if (columns.length < 2) return false;
+  FIGURE_VALUE.lastIndex = 0;
+  const hasFigure = FIGURE_VALUE.test(text);
+  FIGURE_VALUE.lastIndex = 0;
+  return hasFigure && hasLetter(columns[0]);
+}
+
+function looksLikeHeading(line: string, nextLine?: string) {
   const text = line.trim();
   if (!text || text.length > 140) return false;
+  if (isContentsLine(text)) return false;
+  if (isTableRowLine(text)) return false;
   if (/^#{1,6}\s+\S/.test(text)) return true;
-  if (/^\d+(?:\.\d+){0,4}\.?\s+[A-Z][^\n]{1,120}$/.test(text)) return true;
+
+  if (/^\d+(?:\.\d+){0,4}\.?\s+[A-Z][^\n]{1,120}$/.test(text)) {
+    if (/[.!?;:,]$/.test(text)) return false;
+    FIGURE_VALUE.lastIndex = 0;
+    const hasFigure = FIGURE_VALUE.test(text);
+    FIGURE_VALUE.lastIndex = 0;
+    if (hasFigure) return false;
+    if (SENTENCE_HEADING_EXCLUSION.test(text)) return false;
+    const words = text.split(/\s+/);
+    if (words.length > 10 || text.length > 90) return false;
+    if (nextLine) {
+      const next = nextLine.trim();
+      if (next && /^[a-z]/.test(next)) return false;
+    }
+    return true;
+  }
+
   const letters = text.replace(/[^A-Za-z]/g, '');
-  return (
+  if (
     letters.length >= 5 &&
     letters.length <= 100 &&
     letters === letters.toUpperCase() &&
-    !/[.!?;]$/.test(text)
-  );
+    !/[.!?;:]$/.test(text)
+  ) {
+    FIGURE_VALUE.lastIndex = 0;
+    const hasFigure = FIGURE_VALUE.test(text);
+    FIGURE_VALUE.lastIndex = 0;
+    return !hasFigure;
+  }
+  return false;
 }
 
 function splitLongPassage(text: string, limit = 2_200) {
@@ -77,48 +116,67 @@ function splitLongPassage(text: string, limit = 2_200) {
   return chunks;
 }
 
-function passagesFromPage(page: ExtractedManualPage): Passage[] {
+function passagesFromPage(
+  page: ExtractedManualPage,
+  carriedHeading: string | null,
+): { passages: Passage[]; lastHeading: string | null } {
   const lines = page.text.replace(/\r\n?/g, '\n').split('\n');
   const passages: Passage[] = [];
-  let section = 'Section not identified';
+  let lastHeading = carriedHeading;
+  let section = carriedHeading ? `${carriedHeading} (continued)` : 'Section not identified';
   let buffer: string[] = [];
 
-  const flush = () => {
+  const flush = (isTableRow = false) => {
     const text = buffer.join(' ').replace(/\s+/g, ' ').trim();
     buffer = [];
     if (!text) return;
+    const minLength = isTableRow ? 12 : 24;
     for (const chunk of splitLongPassage(text)) {
-      if (chunk.length >= 28 && hasLetter(chunk)) {
-        passages.push({ text: chunk, pageNumber: page.pageNumber, section });
+      if (chunk.length >= minLength && hasLetter(chunk)) {
+        passages.push({ text: chunk, pageNumber: page.pageNumber, section, isTableRow });
       }
     }
   };
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim().replace(/\t/g, ' ');
+  for (let index = 0; index < lines.length; index += 1) {
+    const rawLine = lines[index];
+    const line = rawLine.trim();
     if (!line) {
       flush();
       continue;
     }
-    if (looksLikeHeading(line)) {
+    if (isContentsLine(line)) {
       flush();
-      section = line.replace(/^#{1,6}\s+/, '').trim();
       continue;
     }
-    if (/^(?:[-*•▪]|\d{1,2}[.)])\s+/.test(line) && buffer.length) flush();
-    buffer.push(line);
+    const nextLine = lines[index + 1];
+    if (looksLikeHeading(line, nextLine)) {
+      flush();
+      lastHeading = line.replace(/^#{1,6}\s+/, '').trim();
+      section = lastHeading;
+      continue;
+    }
+    if (isTableRowLine(line)) {
+      flush();
+      buffer.push(line.replace(/\t/g, '  '));
+      flush(true);
+      continue;
+    }
+    if (/^(?:[-*•▪]|\d{1,2}[.)]|[a-z][.)])\s+/.test(line) && buffer.length) flush();
+    buffer.push(line.replace(/\t/g, ' '));
     if (/[.!?]["')\]]?$/.test(line)) flush();
   }
   flush();
-  return passages;
+  return { passages, lastHeading };
 }
 
-function classifyPassage(text: string): ManualCandidateKind | null {
-  if (FIGURE_VALUE.test(text) && FIGURE_SIGNAL.test(text)) {
-    FIGURE_VALUE.lastIndex = 0;
+function classifyPassage(text: string, isTableRow = false): ManualCandidateKind | null {
+  FIGURE_VALUE.lastIndex = 0;
+  const hasFigureValue = FIGURE_VALUE.test(text);
+  FIGURE_VALUE.lastIndex = 0;
+  if (hasFigureValue && (FIGURE_SIGNAL.test(text) || isTableRow)) {
     return 'operating-figure';
   }
-  FIGURE_VALUE.lastIndex = 0;
 
   if (COMMUNICATION_SIGNAL.test(text)) return 'communications';
   if (CHECKLIST_SIGNAL.test(text) && CHECKLIST_ACTION.test(text)) return 'checklist';
@@ -138,27 +196,97 @@ function referenceFor(pageNumber: number | null, section: string) {
   return `${page} · ${section}`;
 }
 
-function sectionAtPosition(text: string, position: number) {
-  let section = 'Section not identified';
+function sectionAtPosition(text: string, position: number, carriedHeading: string | null = null) {
+  let section = carriedHeading ? `${carriedHeading} (continued)` : 'Section not identified';
   let offset = 0;
-  for (const line of text.split(/\r?\n/)) {
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
     if (offset > position) break;
-    if (looksLikeHeading(line)) section = line.replace(/^#{1,6}\s+/, '').trim();
+    if (looksLikeHeading(line, lines[index + 1])) {
+      section = line.replace(/^#{1,6}\s+/, '').trim();
+    }
     offset += line.length + 1;
   }
   return section;
 }
 
-function topicKeys(candidate: ManualCandidate) {
-  return TOPIC_SIGNALS.filter(([, pattern]) => pattern.test(candidate.evidenceText)).map(
-    ([key]) => key,
-  );
+type ConflictDirection = 'max' | 'min' | 'neutral';
+
+function figureDirection(text: string): ConflictDirection {
+  const hasMax =
+    /\b(?:maximum|max|not exceed|must not exceed|shall not exceed|cannot be flown more than|no more than|below|under|exceeds|up to)\b/i.test(
+      text,
+    );
+  const hasMin =
+    /\b(?:minimum|min|at least|maintain a distance|no closer than|clear of|within\s+\d)\b/i.test(text);
+  if (hasMax && !hasMin) return 'max';
+  if (hasMin && !hasMax) return 'min';
+  return 'neutral';
 }
 
-function numericValues(text: string) {
-  return Array.from(text.matchAll(FIGURE_VALUE), (match) =>
+function normalizeHeightValue(raw: string) {
+  const match = raw.match(/^(\d+(?:[.,]\d+)?)\s*(m|metres?|meters?|ft|feet)$/i);
+  if (!match) return raw;
+  const value = Number.parseFloat(match[1].replace(',', '.'));
+  const unit = match[2].toLowerCase();
+  if ((unit === 'ft' || unit === 'feet') && Math.abs(value - 400) < 0.5) {
+    return 'height:120m-equiv';
+  }
+  if ((unit === 'm' || unit.startsWith('met')) && value >= 120 && value <= 122) {
+    return 'height:120m-equiv';
+  }
+  return raw;
+}
+
+function extractAircraftModelKey(text: string) {
+  const match = text.match(
+    /\b(dji\s+[a-z0-9]+(?:\s+[a-z0-9]+){0,2}|matrice\s*[0-9]+[a-z0-9/]*|mavic\s*[a-z0-9]+|mini\s*[0-9a-z]*|phantom\s*[0-9a-z\s]{1,8}|inspire\s*[0-9a-z]+)\b/i,
+  );
+  return match ? match[1].toLowerCase().replace(/\s+/g, ' ').trim() : null;
+}
+
+function conflictTopics(candidate: ManualCandidate): string[] {
+  const text = candidate.evidenceText;
+  const topics: string[] = [];
+
+  if (/\b(?:height|altitude|agl|above\s+ground\s+level|ceiling)\b/i.test(text) || /\b(?:ft|feet|m|metres?|meters?)\s+high\b/i.test(text)) {
+    topics.push('height');
+  }
+  if (/\b(?:people|person|bystander|uninvolved persons?)\b/i.test(text)) {
+    topics.push('people-separation');
+  }
+  if (/\b(?:crewed|manned|conventionally\s+piloted)\s+aircraft\b|\baircraft separation\b/i.test(text)) {
+    if (/\bvertic(?:al|ally)\b/i.test(text)) topics.push('crewed-vertical');
+    if (/\bhorizont(?:al|ally)\b/i.test(text)) topics.push('crewed-horizontal');
+    if (!/\bvertic(?:al|ally)\b|\bhorizont(?:al|ally)\b/i.test(text)) topics.push('crewed-separation');
+  }
+  if (/\b(?:wind|gust|crosswind)\b/i.test(text)) {
+    topics.push('wind');
+  }
+  if (/\b(?:visibility|cloud base|rain|precipitation)\b/i.test(text)) {
+    topics.push('visibility');
+  }
+  if (/\b(?:endurance|battery|flight time)\b/i.test(text)) {
+    topics.push('endurance');
+  }
+  const modelKey = extractAircraftModelKey(text);
+  if (modelKey && /\b(?:from\s+pilot|home\s+point|return\s+point|maximum\s+distance)\b/i.test(`${candidate.section} ${text}`)) {
+    topics.push(`aircraft-distance:${modelKey}`);
+  }
+
+  return topics;
+}
+
+function normalizedValuesForTopic(text: string, topic: string) {
+  FIGURE_VALUE.lastIndex = 0;
+  const raw = Array.from(text.matchAll(FIGURE_VALUE), (match) =>
     match[0].replace(/\s+/g, '').toLowerCase(),
-  ).sort();
+  );
+  if (topic === 'height') {
+    return Array.from(new Set(raw.map(normalizeHeightValue))).sort();
+  }
+  return Array.from(new Set(raw)).sort();
 }
 
 function markPossibleConflicts(candidates: ManualCandidate[]) {
@@ -169,10 +297,26 @@ function markPossibleConflicts(candidates: ManualCandidate[]) {
     for (let right = left + 1; right < operating.length; right += 1) {
       const a = operating[left];
       const b = operating[right];
-      const sharedTopic = topicKeys(a).some((topic) => topicKeys(b).includes(topic));
-      const aValues = numericValues(a.evidenceText).join('|');
-      const bValues = numericValues(b.evidenceText).join('|');
-      if (!sharedTopic || !aValues || !bValues || aValues === bValues) continue;
+      const aTopics = conflictTopics(a);
+      const bTopics = conflictTopics(b);
+      const sharedTopics = aTopics.filter((topic) => bTopics.includes(topic));
+      if (!sharedTopics.length) continue;
+
+      const aDir = figureDirection(a.evidenceText);
+      const bDir = figureDirection(b.evidenceText);
+      if (aDir !== 'neutral' && bDir !== 'neutral' && aDir !== bDir) continue;
+
+      let differs = false;
+      for (const topic of sharedTopics) {
+        const aValues = normalizedValuesForTopic(a.evidenceText, topic).join('|');
+        const bValues = normalizedValuesForTopic(b.evidenceText, topic).join('|');
+        if (aValues && bValues && aValues !== bValues) {
+          differs = true;
+          break;
+        }
+      }
+      if (!differs) continue;
+
       const aConflicts = conflicts.get(a.id) ?? new Set<string>();
       const bConflicts = conflicts.get(b.id) ?? new Set<string>();
       aConflicts.add(b.id);
@@ -214,7 +358,81 @@ export function validateManualMetadata(metadata: ManualSourceMetadata) {
   if (metadata.effectiveDateNote.length > 500) {
     return 'Effective-date note must be 500 characters or less.';
   }
+  if (metadata.documentSetId !== undefined && metadata.documentSetId.length > 120) {
+    return 'Document set ID must be 120 characters or less.';
+  }
+  if (metadata.documentSetLabel !== undefined && metadata.documentSetLabel.length > 200) {
+    return 'Document set name must be 200 characters or less.';
+  }
+  if (
+    metadata.partNumber !== undefined &&
+    (!Number.isInteger(metadata.partNumber) || metadata.partNumber < 1 || metadata.partNumber > 50)
+  ) {
+    return 'Part number must be a whole number between 1 and 50.';
+  }
+  if (
+    metadata.partCount !== undefined &&
+    (!Number.isInteger(metadata.partCount) || metadata.partCount < 1 || metadata.partCount > 50)
+  ) {
+    return 'Total parts must be a whole number between 1 and 50.';
+  }
   return null;
+}
+
+function normalizeEvidenceKey(pageNumber: number | null, evidenceText: string) {
+  return `${pageNumber ?? 'text'}::${evidenceText.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+}
+
+export function mergeReviewDecisions(
+  previous: ManualAnalysisIndex,
+  next: ManualAnalysisIndex,
+): ManualAnalysisIndex {
+  const byEvidence = new Map<string, ManualCandidate>();
+  for (const candidate of previous.candidates) {
+    byEvidence.set(normalizeEvidenceKey(candidate.pageNumber, candidate.evidenceText), candidate);
+  }
+
+  const mergedCandidates = next.candidates.map((candidate) => {
+    const prior = byEvidence.get(normalizeEvidenceKey(candidate.pageNumber, candidate.evidenceText));
+    if (!prior) return candidate;
+    return {
+      ...candidate,
+      status: prior.status,
+      proposedText: prior.proposedText,
+    };
+  });
+
+  return {
+    ...next,
+    reviewCount: previous.reviewCount,
+    candidates: mergedCandidates,
+  };
+}
+
+export function formatExtractedManualTextExport(index: ManualAnalysisIndex) {
+  const headerLines = [
+    `ANC UAV Extracted Manual Text`,
+    `Title: ${index.metadata.manualTitle}`,
+    `Operator: ${index.metadata.operatorName}${index.metadata.reocLabel ? ` (${index.metadata.reocLabel})` : ''}`,
+    `Revision: ${index.metadata.manualVersion}`,
+    `Source file: ${index.sourceFileName}`,
+    index.metadata.documentSetLabel
+      ? `Document set: ${index.metadata.documentSetLabel}${index.metadata.partNumber ? ` · Part ${index.metadata.partNumber}${index.metadata.partCount ? ` of ${index.metadata.partCount}` : ''}` : ''}`
+      : '',
+    `Extracted at: ${index.createdAt}`,
+    `Pages: ${index.pages.length}`,
+  ].filter(Boolean);
+
+  const pageBlocks = index.pages.map((page, idx) => {
+    const label = page.pageNumber === null ? `Section ${idx + 1}` : `Page ${page.pageNumber}`;
+    const coverage =
+      typeof page.imageCoverage === 'number'
+        ? ` · image coverage ${Math.round(page.imageCoverage * 100)}%`
+        : '';
+    return `=== ${label} (${page.method}${coverage}) ===\n${page.text}`;
+  });
+
+  return `${headerLines.join('\n')}\n\n${pageBlocks.join('\n\n')}\n`;
 }
 
 export function buildManualAnalysisIndex(input: {
@@ -237,9 +455,12 @@ export function buildManualAnalysisIndex(input: {
     throw new Error('Extracted text exceeds the 900,000-character local analysis limit.');
   }
 
-  const candidates: ManualCandidate[] = [];
+  const figureCandidates: Array<{ order: number; candidate: ManualCandidate }> = [];
+  const otherCandidates: Array<{ order: number; candidate: ManualCandidate }> = [];
   const seen = new Set<string>();
   const warnings: string[] = [];
+  let carriedHeading: string | null = null;
+  let order = 0;
 
   for (const page of input.pages) {
     if (page.method === 'empty' || !page.text.trim()) {
@@ -249,16 +470,32 @@ export function buildManualAnalysisIndex(input: {
           : `PDF page ${page.pageNumber} did not yield readable text.`,
       );
     }
+    if (
+      page.ocrSkippedImageHeavy ||
+      (typeof page.imageCoverage === 'number' &&
+        page.imageCoverage >= 0.45 &&
+        page.method === 'embedded-text' &&
+        page.text.trim().length < 250)
+    ) {
+      warnings.push(
+        page.pageNumber === null
+          ? 'A picture-heavy section was not read with OCR. Check the original file.'
+          : `PDF page ${page.pageNumber} is mostly picture/image content and was not read with OCR. Check the original page.`,
+      );
+    }
 
-    for (const passage of passagesFromPage(page)) {
-      const kind = classifyPassage(passage.text);
+    const extracted = passagesFromPage(page, carriedHeading);
+    carriedHeading = extracted.lastHeading;
+
+    for (const passage of extracted.passages) {
+      const kind = classifyPassage(passage.text, passage.isTableRow);
       if (!kind) continue;
       const dedupeKey = `${kind}:${passage.pageNumber ?? 'text'}:${passage.section}:${passage.text.toLowerCase().replace(/\s+/g, ' ').trim()}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
-      const id = `candidate-${passage.pageNumber ?? 'text'}-${candidates.length + 1}`;
-      candidates.push({
-        id,
+      order += 1;
+      const candidate: ManualCandidate = {
+        id: `candidate-${passage.pageNumber ?? 'text'}-${order}`,
         kind,
         title: candidateTitle(passage.text, kind),
         proposedText: passage.text,
@@ -268,19 +505,42 @@ export function buildManualAnalysisIndex(input: {
         sourceReference: referenceFor(passage.pageNumber, passage.section),
         status: 'review-required',
         possibleConflictWith: [],
-      });
-      if (candidates.length >= MAX_MANUAL_CANDIDATES) {
-        warnings.push(
-          `Candidate suggestions are capped at ${MAX_MANUAL_CANDIDATES}; search the full extracted text for additional material.`,
-        );
-        break;
+      };
+      if (kind === 'operating-figure') {
+        figureCandidates.push({ order, candidate });
+      } else {
+        otherCandidates.push({ order, candidate });
       }
     }
-    if (candidates.length >= MAX_MANUAL_CANDIDATES) break;
   }
 
+  const totalFound = figureCandidates.length + otherCandidates.length;
+  let selectedEntries: Array<{ order: number; candidate: ManualCandidate }>;
+  if (totalFound <= MAX_MANUAL_CANDIDATES) {
+    selectedEntries = [...figureCandidates, ...otherCandidates];
+  } else {
+    const figureQuota = Math.min(
+      figureCandidates.length,
+      Math.max(OPERATING_FIGURE_RESERVE, MAX_MANUAL_CANDIDATES - otherCandidates.length),
+    );
+    const keptFigures = figureCandidates.slice(0, Math.min(figureQuota, MAX_MANUAL_CANDIDATES));
+    const remainingSlots = Math.max(0, MAX_MANUAL_CANDIDATES - keptFigures.length);
+    const keptOthers = otherCandidates.slice(0, remainingSlots);
+    selectedEntries = [...keptFigures, ...keptOthers];
+    warnings.push(
+      `Candidate suggestions are capped at ${MAX_MANUAL_CANDIDATES} (operating figures were prioritized); search the full extracted text for additional material.`,
+    );
+  }
+
+  const candidates = selectedEntries
+    .sort((left, right) => left.order - right.order)
+    .map((entry, idx) => ({
+      ...entry.candidate,
+      id: `candidate-${entry.candidate.pageNumber ?? 'text'}-${idx + 1}`,
+    }));
+
   const indexedCandidates = markPossibleConflicts(candidates);
-  if (input.pages.some((page) => page.method === 'vision-ocr')) {
+  if (input.pages.some((page) => page.method === 'vision-ocr' || page.method === 'embedded-and-ocr')) {
     warnings.push('OCR text can contain recognition errors. Compare every passage with the original page.');
   }
   if (!indexedCandidates.length) {
@@ -435,7 +695,15 @@ export function buildManualPackDraft(
 export function searchManualIndex(index: ManualAnalysisIndex, query: string) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [];
+  let carriedHeading: string | null = null;
   return index.pages.flatMap((page) => {
+    const pageHeadingBefore = carriedHeading;
+    const lines = page.text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i += 1) {
+      if (looksLikeHeading(lines[i], lines[i + 1])) {
+        carriedHeading = lines[i].replace(/^#{1,6}\s+/, '').trim();
+      }
+    }
     const normalized = page.text.toLocaleLowerCase();
     const firstMatch = terms.every((term) => normalized.includes(term));
     if (!firstMatch) return [];
@@ -447,7 +715,7 @@ export function searchManualIndex(index: ManualAnalysisIndex, query: string) {
       documentTitle: index.metadata.manualTitle,
       operatorName: index.metadata.operatorName,
       reocLabel: index.metadata.reocLabel,
-      sourceReference: referenceFor(page.pageNumber, sectionAtPosition(page.text, termIndex)),
+      sourceReference: referenceFor(page.pageNumber, sectionAtPosition(page.text, termIndex, pageHeadingBefore)),
       excerpt: page.text.slice(start, end).trim(),
     }];
   });

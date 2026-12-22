@@ -280,3 +280,339 @@ test('manual text and its index are file backed, with legacy preference text rem
   assert.match(screen, /addPack\(parsedPack, false\)/);
   assert.match(screen, /active content pack and operating profile were not changed/);
 });
+
+test('Phase 1.1: numbered rule paragraphs are not dropped as headings while true headings remain headings', () => {
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-numbered',
+    sourceFileName: 'antarctic-sample.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 20,
+        method: 'embedded-text',
+        text: [
+          '4.2 MAXIMUM HEIGHT',
+          '7. The aircraft must not exceed 120 m AGL.',
+          '',
+          '4.4.3.9 Hazardous Operations',
+          '10. Flights must maintain a distance of 30 m (laterally) from people, buildings, vehicles or boats, unless',
+          'approved in writing by the Chief Remote Pilot.',
+          '',
+          '15. RPA operations are generally only permitted:',
+          'd. below 121 m (400 ft) above ground level',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  const figures = index.candidates.filter((candidate) => candidate.kind === 'operating-figure');
+  assert.ok(
+    figures.some((c) => /120 m AGL/i.test(c.evidenceText) && c.section === '4.2 MAXIMUM HEIGHT'),
+    'numbered height sentence must be extracted under 4.2 MAXIMUM HEIGHT',
+  );
+  assert.ok(
+    figures.some(
+      (c) =>
+        /30 m \(laterally\) from people/i.test(c.evidenceText) &&
+        /approved in writing/i.test(c.evidenceText) &&
+        c.section === '4.4.3.9 Hazardous Operations',
+    ),
+    'multi-line numbered people-distance sentence must be extracted whole under 4.4.3.9 Hazardous Operations',
+  );
+  assert.ok(
+    figures.some((c) => /121 m \(400 ft\) above ground level/i.test(c.evidenceText)),
+    'lettered sub-item with above ground level must be extracted as operating-figure',
+  );
+});
+
+test('Phase 1.2: recognises common limit wording and aircraft-distance table rows', () => {
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-wording',
+    sourceFileName: 'slss-rfs-sample.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 29,
+        method: 'embedded-text',
+        text: [
+          '3.2 STANDARD OPERATING LIMITS',
+          'A UAV cannot be flown more than 120m or 400ft high.',
+          'Operations must not occur within 30m of any person not directly associated with the flight.',
+          'the RP should not operate the UAV within 500 ft vertically or 1500 m horizontally of any airborne conventionally piloted aircraft.',
+        ].join('\n'),
+      },
+      {
+        pageNumber: 28,
+        method: 'embedded-text',
+        text: [
+          'AIRCRAFT MAXIMUM DISTANCE FROM PILOT',
+          'Aircraft Type   Maximum Distance   Reference',
+          'DJI Mavic Mini   500 m   from Pilot',
+          'DJI Matrice 30T   1000 m   from Pilot',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  const figures = index.candidates.filter((candidate) => candidate.kind === 'operating-figure');
+  assert.ok(figures.some((c) => /120m or 400ft high/i.test(c.evidenceText)), 'recognises 120m or 400ft high');
+  assert.ok(figures.some((c) => /within 30m of any person/i.test(c.evidenceText)), 'recognises within 30m of any person');
+  assert.ok(
+    figures.some((c) => /500 ft vertically or 1500 m horizontally/i.test(c.evidenceText)),
+    'recognises 500 ft vertically or 1500 m horizontally',
+  );
+  assert.ok(figures.some((c) => /DJI Mavic Mini/i.test(c.evidenceText) && /500 m/i.test(c.evidenceText)), 'recognises Mavic Mini table row');
+  assert.ok(figures.some((c) => /DJI Matrice 30T/i.test(c.evidenceText) && /1000 m/i.test(c.evidenceText)), 'recognises Matrice 30T table row');
+});
+
+test('Phase 1.3: compares like with like for possible differing figures and treats 400 ft / 120-122 m as equivalent', () => {
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-conflicts',
+    sourceFileName: 'limits.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 1,
+        method: 'embedded-text',
+        text: [
+          'OPERATING LIMITS',
+          'The aircraft must not exceed 120 m AGL.',
+          'Maximum height is 400 ft above ground level.',
+          'Do not fly above 121 m AGL.',
+          'Flights must maintain a minimum distance of 30 m from uninvolved people.',
+          'Do not operate within 500 ft vertically or 1500 m horizontally of any crewed aircraft.',
+          'DJI Mavic Mini   500 m   from Pilot',
+          'DJI Matrice 30T   1000 m   from Pilot',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  const figures = index.candidates.filter((c) => c.kind === 'operating-figure');
+  assert.ok(figures.length >= 6);
+  for (const fig of figures) {
+    assert.equal(
+      fig.possibleConflictWith.length,
+      0,
+      `Expected no false conflict on "${fig.evidenceText}", got ${fig.possibleConflictWith.join(', ')}`,
+    );
+  }
+});
+
+test('Phase 1.4 & 1.5: carries sections across page breaks marked continued and skips contents dot leaders', () => {
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-sections',
+    sourceFileName: 'sections.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 1,
+        method: 'embedded-text',
+        text: [
+          'TABLE OF CONTENTS',
+          '4.2 Maximum Height 120 m AGL ......................... 21',
+          '4.3 Radio Procedures 123.45 MHz . . . . . . . . . . 25',
+        ].join('\n'),
+      },
+      {
+        pageNumber: 2,
+        method: 'embedded-text',
+        text: [
+          '4.2 MAXIMUM HEIGHT',
+          'The remote pilot must not exceed 120 m AGL.',
+        ].join('\n'),
+      },
+      {
+        pageNumber: 3,
+        method: 'embedded-text',
+        text: [
+          'Flights must also remain at least 30 m from uninvolved people.',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  assert.equal(
+    index.candidates.some((c) => c.pageNumber === 1),
+    false,
+    'Table of contents lines with dot leaders must not produce candidates',
+  );
+  const page3Candidate = index.candidates.find((c) => c.pageNumber === 3);
+  assert.ok(page3Candidate, 'Page 3 candidate must exist');
+  assert.equal(page3Candidate.section, '4.2 MAXIMUM HEIGHT (continued)');
+  assert.equal(page3Candidate.sourceReference, 'PDF page 3 · 4.2 MAXIMUM HEIGHT (continued)');
+});
+
+test('Phase 1.6: reserves candidate capacity for operating figures on later pages and supports document sets', () => {
+  const fillerPages = Array.from({ length: 12 }, (_, idx) => ({
+    pageNumber: idx + 1,
+    method: 'embedded-text',
+    text: [
+      `SECTION ${idx + 1} GENERAL RULES`,
+      ...Array.from(
+        { length: 30 },
+        (__, item) => `Rule ${idx + 1}.${item + 1}: The remote pilot must complete administrative log item ${idx + 1}-${item + 1} before closing.`,
+      ),
+    ].join('\n'),
+  }));
+  fillerPages.push({
+    pageNumber: 13,
+    method: 'embedded-text',
+    text: [
+      'OPERATING LIMITS',
+      'The aircraft must not exceed 120 m AGL.',
+      'Maintain at least 30 m from uninvolved people.',
+    ].join('\n'),
+  });
+
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-long-part-1',
+    sourceFileName: 'manual-part1.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata: { ...metadata, documentSetId: 'slss-7.2', documentSetLabel: 'SLSS Operations Manual 7.2', partNumber: 1, partCount: 3 },
+    pages: fillerPages,
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  assert.ok(index.candidates.length <= 300);
+  const lateFigures = index.candidates.filter((c) => c.kind === 'operating-figure' && c.pageNumber === 13);
+  assert.equal(lateFigures.length, 2, 'Operating figures from late pages must be preserved even when earlier pages hit the cap');
+  assert.equal(index.metadata.documentSetId, 'slss-7.2');
+});
+
+test('Phase 1.7: re-extraction preserves unchanged review decisions and resets changed ones', () => {
+  const { mergeReviewDecisions } = require('../lib/manual-analysis-model.ts');
+  assert.equal(typeof mergeReviewDecisions, 'function');
+
+  const first = buildManualAnalysisIndex({
+    documentId: 'local-reextract',
+    sourceFileName: 'manual.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 5,
+        method: 'embedded-text',
+        text: [
+          '4.2 MAXIMUM HEIGHT',
+          'The aircraft must not exceed 120 m AGL.',
+          'Maximum wind during launch is 10 kt.',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+  first.candidates[0].status = 'accepted';
+  first.candidates[0].proposedText = 'Edited height note: 120 m AGL';
+  first.candidates[1].status = 'discarded';
+
+  const second = buildManualAnalysisIndex({
+    documentId: 'local-reextract',
+    sourceFileName: 'manual.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 5,
+        method: 'embedded-text',
+        text: [
+          '4.2 MAXIMUM HEIGHT',
+          'The aircraft must not exceed 120 m AGL.',
+          'Maximum wind during launch is 15 kt.',
+        ].join('\n'),
+      },
+    ],
+    now: '2026-12-22T01:00:00.000Z',
+  });
+
+  const merged = mergeReviewDecisions(first, second);
+  const heightCandidate = merged.candidates.find((c) => /120 m AGL/.test(c.evidenceText));
+  const windCandidate = merged.candidates.find((c) => /15 kt/.test(c.evidenceText));
+  assert.equal(heightCandidate.status, 'accepted');
+  assert.equal(heightCandidate.proposedText, 'Edited height note: 120 m AGL');
+  assert.equal(windCandidate.status, 'review-required');
+});
+
+test('Phase 1.8: picture-heavy pages with text headers combine embedded and OCR text or warn if unread', () => {
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-picture-page',
+    sourceFileName: 'slss-reoc.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: [
+      {
+        pageNumber: 50,
+        method: 'embedded-and-ocr',
+        text: [
+          'SLSS Operations Manual Revision 7.2 · Page 50 of 443',
+          'CASA.ReOC.0123 · Expiry 30 April 2029',
+        ].join('\n'),
+        imageCoverage: 0.78,
+      },
+      {
+        pageNumber: 131,
+        method: 'embedded-text',
+        text: 'SLSS Operations Manual Revision 7.2 · Page 131 of 443',
+        imageCoverage: 0.85,
+        ocrSkippedImageHeavy: true,
+      },
+    ],
+    now: '2026-12-22T00:00:00.000Z',
+  });
+
+  assert.ok(index.warnings.some((w) => /OCR text can contain recognition errors/i.test(w)));
+  assert.ok(
+    index.warnings.some((w) => /page 131/i.test(w) && /picture|image/i.test(w)),
+    'Unread picture-heavy page must produce a warning',
+  );
+  const swift = fs.readFileSync(
+    path.join(root, 'modules/anc-uav-manual-extractor/ios/ANCUAVManualExtractorModule.swift'),
+    'utf8',
+  );
+  assert.match(swift, /embedded-and-ocr/, 'Swift extractor must support combining embedded and OCR text');
+  assert.match(swift, /imageCoverage/, 'Swift extractor must compute page image coverage');
+});
+
+test('Phase 1: extracted manual text export helper formats readable offline export without network calls', () => {
+  const { formatExtractedManualTextExport } = require('../lib/manual-analysis-model.ts');
+  assert.equal(typeof formatExtractedManualTextExport, 'function');
+  const index = buildManualAnalysisIndex({
+    documentId: 'local-export',
+    sourceFileName: 'sample.pdf',
+    sourceMimeType: 'application/pdf',
+    extractionMethod: 'pdf',
+    metadata,
+    pages: sourcePages,
+    now: '2026-12-22T00:00:00.000Z',
+  });
+  const exported = formatExtractedManualTextExport(index);
+  assert.match(exported, /Operations Manual/);
+  assert.match(exported, /=== Page 12 \(embedded-text\) ===/);
+  assert.match(exported, /=== Page 13 \(vision-ocr\) ===/);
+  assert.match(exported, /120 m AGL/);
+});
+
+test('Private fixtures runner skips cleanly when private PDFs are absent', (t) => {
+  const privateDir = path.join(root, 'scripts/fixtures/private');
+  if (!fs.existsSync(privateDir) || fs.readdirSync(privateDir).filter((f) => f.endsWith('.pdf')).length === 0) {
+    t.skip('Private PDF fixtures are not present in artifacts/anc-uav/scripts/fixtures/private/');
+    return;
+  }
+  assert.ok(true);
+});
