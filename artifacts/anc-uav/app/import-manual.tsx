@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading, Seg, TextField } from '@/components/FieldKit';
 import { useAppData } from '@/context/AppDataContext';
 import { useColors } from '@/hooks/useColors';
@@ -8,6 +8,7 @@ import { useUi } from '@/hooks/useUi';
 import { agencyFrequencyStore } from '@/lib/agency-frequencies';
 import { newAircraftId, parseDistance, type Aircraft } from '@/lib/aircraft';
 import {
+  OPERATION_TYPES,
   PROCEDURE_SITUATION_LABELS,
   flightProcedureStore,
   type OperationType,
@@ -16,6 +17,7 @@ import {
   canFillOperatorStores,
   createInitialGuidedImportProgress,
   guidedImportStore,
+  hasUnsavedReviewDecisions,
   useGuidedImport,
   type FigureDecisionMode,
   type GuidedImportProgress,
@@ -31,21 +33,23 @@ import {
   saveManualAnalysisIndex,
 } from '@/lib/manual-analysis-storage';
 import {
-  extractProfileCandidatesFromManual,
-  extractSourceDetailSuggestions,
-  type ProfileLimitField,
-} from '@/lib/manual-profile-candidates';
-import {
-  extractFrequencySuggestions,
-  extractProcedureSuggestions,
-} from '@/lib/manual-suggestions';
+  analyzeManualInParts,
+  cleanManualTitle,
+  cleanManualVersion,
+  cleanSuggestedOperatorName,
+  computeUnreadPageRanges,
+  formatPageRanges,
+  mergeExtractedPages,
+  suggestNextPartRange,
+} from '@/lib/manual-multipart';
+import type { ProfileLimitField } from '@/lib/manual-profile-candidates';
+import { PROCEDURE_SAVE_CHAR_LIMIT } from '@/lib/manual-suggestions';
 import { profileStore } from '@/lib/profile-store';
-import { extractCasaInstrument, extractReocFromManual } from '@/lib/reoc-extractor';
 import { createBlankReocRecord } from '@/lib/reoc-records';
 import { reocStore } from '@/lib/reoc-store';
 import { pickAndImportContent } from '@/lib/imports';
 import { setUi } from '@/lib/ui-store';
-import type { ExtractedManualPage, ManualAnalysisIndex, ManualSourceMetadata } from '@/data/types';
+import type { ExtractedManualPage, ManualSourceMetadata } from '@/data/types';
 
 const STEPS: Array<{ num: GuidedImportStep; label: string }> = [
   { num: 1, label: '1. Choose' },
@@ -95,6 +99,12 @@ const OWNERSHIP_OPTIONS: Array<{ value: ManualOwnershipClass; label: string; det
   },
 ];
 
+function formatPageOrSection(pageNumber: number | null, section?: string): string {
+  if (pageNumber !== null) return `p. ${pageNumber}`;
+  if (section?.trim()) return `section: ${cleanManualTitle(section)}`;
+  return 'section: Manual text';
+}
+
 export default function ImportManualScreen() {
   const c = useColors();
   const ui = useUi();
@@ -111,9 +121,17 @@ export default function ImportManualScreen() {
   const [pageLimitHit, setPageLimitHit] = useState<{ totalPages: number; maxPages: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saveProgressError, setSaveProgressError] = useState<string | null>(null);
   const [activated, setActivated] = useState(false);
   const [editFieldDraft, setEditFieldDraft] = useState<Record<string, string>>({});
-  const [procOpChoices, setProcOpChoices] = useState<Record<string, OperationType>>({});
+  const [procOpChoices, setProcOpChoices] = useState<Record<string, OperationType[]>>({});
+  const [procEditingId, setProcEditingId] = useState<string | null>(null);
+  const [procEditDraft, setProcEditDraft] = useState('');
+  const [expandedSourceIds, setExpandedSourceIds] = useState<Record<string, boolean>>({});
+  const [reqVisibleCount, setReqVisibleCount] = useState(30);
+  const [confirmStartAgain, setConfirmStartAgain] = useState(false);
+  const [blankLimitsWarning, setBlankLimitsWarning] = useState(false);
+  const [needReselectForPart, setNeedReselectForPart] = useState<{ startPage: number; endPage: number } | null>(null);
   const cancelRef = useRef(false);
 
   // Restore saved progress across app restarts
@@ -125,45 +143,73 @@ export default function ImportManualScreen() {
       const doc = savedProgress.documentId
         ? localDocuments.find((d) => d.id === savedProgress.documentId)
         : null;
-      if (doc?.localUri) setLocalUri(doc.localUri);
+      const uri = savedProgress.localUri ?? doc?.localUri ?? null;
+      if (uri) setLocalUri(uri);
     }
   }, [hydrated, initialized, savedProgress, localDocuments]);
+
+  function clearLocalComponentState() {
+    setEditFieldDraft({});
+    setProcOpChoices({});
+    setProcEditingId(null);
+    setProcEditDraft('');
+    setExpandedSourceIds({});
+    setReqVisibleCount(30);
+    setPageRangeStart('1');
+    setPageRangeEnd(String(MAX_MANUAL_PAGES));
+    setPageLimitHit(null);
+    setNotice(null);
+    setError(null);
+    setSaveProgressError(null);
+    setActivated(false);
+    setConfirmStartAgain(false);
+    setBlankLimitsWarning(false);
+    setNeedReselectForPart(null);
+  }
+
+  function persistState(next: GuidedImportProgress) {
+    setState(next);
+    void guidedImportStore.save(next).then((res) => {
+      if (!res.ok) setSaveProgressError(res.error);
+      else setSaveProgressError(null);
+    });
+  }
 
   function updateProgress(patch: Partial<GuidedImportProgress>) {
     setState((prev) => {
       const next: GuidedImportProgress = { ...prev, ...patch, updatedAt: new Date().toISOString() };
-      void guidedImportStore.save(next);
+      void guidedImportStore.save(next).then((res) => {
+        if (!res.ok) setSaveProgressError(res.error);
+        else setSaveProgressError(null);
+      });
       return next;
     });
   }
 
-  // Build transient ManualAnalysisIndex from extracted pages for all existing extractors (zero filter loosening!)
-  const analysisIndex: ManualAnalysisIndex | null = useMemo(() => {
+  // Multi-part analysis across ALL read pages (up to 200 per part, merged with real page numbers & whole 200-201 procedures)
+  const analysis = useMemo(() => {
     if (state.extractedPages.length === 0 || !state.extractionMethod) return null;
     const metadata: ManualSourceMetadata = {
-      operatorName: state.operatorName || 'Operator not yet confirmed',
-      reocLabel: state.reocLabel || '',
-      sourceIssuer: state.operatorName || 'Operator',
-      manualTitle: state.manualTitle || state.fileName || 'Imported manual',
-      manualVersion: state.manualVersion || 'Unknown',
+      operatorName: state.operatorName.trim(),
+      reocLabel: state.reocLabel.trim(),
+      sourceIssuer: state.operatorName.trim(),
+      manualTitle: cleanManualTitle(state.manualTitle || state.fileName || 'Imported manual'),
+      manualVersion: cleanManualVersion(state.manualVersion) || 'Unknown',
       country: 'Australia',
       region: 'National',
-      effectiveDateNote: state.manualDate || '',
+      effectiveDateNote: state.manualDate.trim(),
       rightsConfirmed: state.rightsConfirmed,
       rightsNote: state.rightsNote || 'Operator-supplied copy stored offline on this device.',
     };
-    try {
-      return buildManualAnalysisIndex({
-        documentId: state.documentId ?? 'guided-import-doc',
-        sourceFileName: state.fileName || 'manual.txt',
-        sourceMimeType: state.mimeType || 'text/plain',
-        extractionMethod: state.extractionMethod,
-        metadata,
-        pages: state.extractedPages.slice(0, MAX_MANUAL_PAGES),
-      });
-    } catch {
-      return null;
-    }
+    return analyzeManualInParts({
+      documentId: state.documentId ?? 'guided-import-doc',
+      fileName: state.fileName || 'manual.txt',
+      mimeType: state.mimeType || 'text/plain',
+      extractionMethod: state.extractionMethod,
+      metadata,
+      pages: state.extractedPages,
+      totalPdfPages: state.totalPdfPages,
+    });
   }, [
     state.extractedPages,
     state.extractionMethod,
@@ -177,38 +223,22 @@ export default function ImportManualScreen() {
     state.documentId,
     state.fileName,
     state.mimeType,
+    state.totalPdfPages,
   ]);
 
-  const sourceSuggestions = useMemo(
-    () => (analysisIndex ? extractSourceDetailSuggestions(analysisIndex) : null),
-    [analysisIndex],
+  const sourceSuggestions = analysis?.sourceSuggestions ?? null;
+  const profileExtraction = analysis?.profileExtraction ?? null;
+  const reocExtraction = analysis?.reocExtraction ?? null;
+  const allApprovals = analysis?.allApprovals ?? [];
+  const freqSuggestions = analysis?.freqSuggestions ?? [];
+  const procSuggestions = analysis?.procSuggestions ?? [];
+  const unreadPageRanges = useMemo(
+    () => computeUnreadPageRanges(state.totalPdfPages, state.extractedPages),
+    [state.totalPdfPages, state.extractedPages],
   );
-  const profileExtraction = useMemo(
-    () => (analysisIndex ? extractProfileCandidatesFromManual(analysisIndex) : null),
-    [analysisIndex],
-  );
-  const reocExtraction = useMemo(
-    () => (analysisIndex ? extractReocFromManual(analysisIndex) : null),
-    [analysisIndex],
-  );
-  const instrumentApprovals = useMemo(
-    () => (analysisIndex ? extractCasaInstrument(analysisIndex) : []),
-    [analysisIndex],
-  );
-  const allApprovals = useMemo(() => {
-    const map = new Map<string, typeof instrumentApprovals[number]>();
-    for (const a of instrumentApprovals) map.set(a.id, a);
-    for (const a of reocExtraction?.approvals ?? []) map.set(a.id, a);
-    return Array.from(map.values());
-  }, [instrumentApprovals, reocExtraction]);
-
-  const freqSuggestions = useMemo(
-    () => extractFrequencySuggestions(state.extractedPages, state.manualTitle),
-    [state.extractedPages, state.manualTitle],
-  );
-  const procSuggestions = useMemo(
-    () => extractProcedureSuggestions(state.extractedPages, state.manualTitle),
-    [state.extractedPages, state.manualTitle],
+  const nextPartRange = useMemo(
+    () => suggestNextPartRange(state.totalPdfPages, state.extractedPages, MAX_MANUAL_PAGES),
+    [state.totalPdfPages, state.extractedPages],
   );
 
   const activeDraftProposal = useMemo(() => {
@@ -220,37 +250,71 @@ export default function ImportManualScreen() {
     );
   }, [profileExtraction, state.operationScope]);
 
-  async function chooseFile() {
+  function onChooseFilePress() {
     if (busy) return;
     if (!state.rightsConfirmed) {
       setError('Confirm that you are permitted to keep this copy on this device before choosing a file.');
       return;
     }
+    if (hasUnsavedReviewDecisions(state)) {
+      setConfirmStartAgain(true);
+      return;
+    }
+    void chooseFile();
+  }
+
+  async function chooseFile() {
+    if (busy) return;
+    const keepRightsConfirmed = state.rightsConfirmed;
+    const keepRightsNote = state.rightsNote;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const picked = await pickAndImportContent();
-      if (!picked) return;
-      if (picked.kind !== 'document') {
-        setError('That file is a JSON content pack, not a PDF, Word (.docx), text, or Markdown manual.');
+      if (!picked) {
+        setConfirmStartAgain(false);
         return;
       }
+      if (picked.kind !== 'document') {
+        setError('That file is a JSON content pack, not a PDF, Word (.docx), text, or Markdown manual.');
+        setConfirmStartAgain(false);
+        return;
+      }
+
       await addLocalDocument(picked.document);
+
+      // A1: Fresh reset from createInitialGuidedImportProgress(), keeping ONLY permission tick + note
+      clearLocalComponentState();
       setLocalUri(picked.document.localUri);
-      setPageLimitHit(null);
-      updateProgress({
+
+      const fresh: GuidedImportProgress = {
+        ...createInitialGuidedImportProgress(),
         step: 2,
+        rightsConfirmed: keepRightsConfirmed,
+        rightsNote: keepRightsNote,
         documentId: picked.document.id,
         fileName: picked.document.fileName,
         mimeType: picked.document.mimeType,
-        extractedPages: [],
-        extractionMethod: null,
-        pageRangesAdded: [],
-        totalPdfPages: null,
-        savedProfileVersionId: null,
+        localUri: picked.document.localUri,
+        fileSize: null,
+      };
+      persistState(fresh);
+
+      // Pass fresh context explicitly so runExtraction NEVER reads stale state from closure (A1)
+      await runExtraction({
+        documentId: picked.document.id,
+        fileName: picked.document.fileName,
+        mimeType: picked.document.mimeType,
+        uri: picked.document.localUri,
+        fileSize: null,
+        rightsConfirmed: keepRightsConfirmed,
+        rightsNote: keepRightsNote,
+        existingPages: [],
+        existingRanges: [],
+        existingBasics: { operatorName: '', manualTitle: '', manualVersion: '', manualDate: '' },
+        baseProgress: fresh,
       });
-      await runExtraction(picked.document.fileName, picked.document.mimeType, picked.document.localUri);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not open that file.');
     } finally {
@@ -258,110 +322,188 @@ export default function ImportManualScreen() {
     }
   }
 
-  async function runExtraction(
-    fileName: string,
-    mimeType: string,
-    uri: string,
-    range?: { startPage: number; endPage: number },
-    appendToSet = false,
-  ) {
+  async function reselectFileForNextPart(range: { startPage: number; endPage: number }) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const picked = await pickAndImportContent();
+      if (!picked) return;
+      if (picked.kind !== 'document') {
+        setError('Choose the same PDF manual file to read the next part.');
+        return;
+      }
+      if (picked.document.fileName !== state.fileName) {
+        setError(`Selected file "${picked.document.fileName}" does not match "${state.fileName}". Choose the same PDF to continue adding parts.`);
+        return;
+      }
+      if (state.mimeType && picked.document.mimeType && state.mimeType !== picked.document.mimeType) {
+        setError('That file has a different file type from the original PDF. Choose the exact same PDF file to continue.');
+        return;
+      }
+      setLocalUri(picked.document.localUri);
+      setNeedReselectForPart(null);
+      updateProgress({ localUri: picked.document.localUri });
+      await runExtraction({
+        documentId: state.documentId ?? picked.document.id,
+        fileName: state.fileName,
+        mimeType: state.mimeType || picked.document.mimeType,
+        uri: picked.document.localUri,
+        fileSize: state.fileSize ?? null,
+        rightsConfirmed: state.rightsConfirmed,
+        rightsNote: state.rightsNote,
+        existingPages: state.extractedPages,
+        existingRanges: state.pageRangesAdded,
+        existingBasics: {
+          operatorName: state.operatorName,
+          manualTitle: state.manualTitle,
+          manualVersion: state.manualVersion,
+          manualDate: state.manualDate,
+        },
+        baseProgress: { ...state, localUri: picked.document.localUri },
+        range,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open that PDF.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runExtraction(params: {
+    documentId: string;
+    fileName: string;
+    mimeType: string;
+    uri: string;
+    fileSize: number | null;
+    rightsConfirmed: boolean;
+    rightsNote: string;
+    existingPages: ExtractedManualPage[];
+    existingRanges: GuidedImportProgress['pageRangesAdded'];
+    existingBasics: { operatorName: string; manualTitle: string; manualVersion: string; manualDate: string };
+    baseProgress: GuidedImportProgress;
+    range?: { startPage: number; endPage: number };
+  }) {
     cancelRef.current = false;
     setBusy(true);
     setError(null);
     setReadProgress({ completed: 0, total: 1 });
     try {
       const extracted = await extractManualPages(
-        { fileName, mimeType, localUri: uri },
+        { fileName: params.fileName, mimeType: params.mimeType, localUri: params.uri },
         (p) => setReadProgress({ completed: p.completedPages, total: p.totalPages }),
         () => cancelRef.current,
-        range,
+        params.range,
       );
-      const nextPages: ExtractedManualPage[] = appendToSet
-        ? [...state.extractedPages, ...extracted.pages]
-        : extracted.pages;
-      const totalPdf = 'totalPdfPages' in extracted ? extracted.totalPdfPages : null;
-      const nextRanges = range
+
+      // A4: Deduplicate & sort merged pages so overlapping ranges never duplicate pages
+      const nextPages = mergeExtractedPages(params.existingPages, extracted.pages);
+      const totalPdf = 'totalPdfPages' in extracted ? extracted.totalPdfPages : params.baseProgress.totalPdfPages;
+      const nextRanges = params.range
         ? [
-            ...(appendToSet ? state.pageRangesAdded : []),
-            { startPage: range.startPage, endPage: range.endPage, pageCount: extracted.pages.length },
-          ]
-        : state.pageRangesAdded;
+            ...params.existingRanges.filter(
+              (r) => !(r.startPage === params.range!.startPage && r.endPage === params.range!.endPage),
+            ),
+            { startPage: params.range.startPage, endPage: params.range.endPage, pageCount: extracted.pages.length },
+          ].sort((a, b) => a.startPage - b.startPage)
+        : params.existingRanges;
 
       setPageLimitHit(null);
 
-      // Build transient index to get suggested title, version, date, and operator from opening pages
-      let sugTitle = fileName.replace(/\.[^.]+$/, '');
+      // Suggest basics cleanly from the extracted pages (B9: never "Operator"; B10: strip # and Version/Rev/v)
+      const fallbackTitle = cleanManualTitle(params.fileName.replace(/\.[^.]+$/, ''));
+      let sugTitle = fallbackTitle;
       let sugVersion = '';
       let sugDate = '';
       let sugOperator = '';
-      const docId = state.documentId;
-      if (nextPages.length <= MAX_MANUAL_PAGES) {
-        try {
-          const tempIdx = buildManualAnalysisIndex({
-            documentId: docId ?? 'guided-import-doc',
-            sourceFileName: fileName,
-            sourceMimeType: mimeType,
-            extractionMethod: extracted.extractionMethod,
-            metadata: {
-              operatorName: 'Operator',
-              reocLabel: '',
-              sourceIssuer: 'Operator',
-              manualTitle: sugTitle,
-              manualVersion: 'Unknown',
-              country: 'Australia',
-              region: 'National',
-              effectiveDateNote: '',
-              rightsConfirmed: state.rightsConfirmed,
-              rightsNote: state.rightsNote,
-            },
-            pages: nextPages,
-          });
-          const sug = extractSourceDetailSuggestions(tempIdx);
-          const reocSug = extractReocFromManual(tempIdx);
-          sugTitle = sug.titles[0]?.value || sugTitle;
-          sugVersion = sug.versions[0]?.value || '';
-          sugDate = sug.dates[0]?.value || '';
-          sugOperator = reocSug.operatingAgency || reocSug.identity.tradingName || reocSug.identity.legalName || '';
 
-          if (docId) {
-            const savedUri = await saveManualAnalysisIndex(tempIdx);
-            const existingDoc = localDocuments.find((d) => d.id === docId);
-            if (existingDoc) {
-              await updateLocalDocument({
-                ...existingDoc,
-                analysisIndexUri: savedUri,
-                analysisStatus: 'ready',
-                manualMetadata: tempIdx.metadata,
-              });
-            }
-          }
-        } catch {
-          // Non-fatal: guided import still holds extractedPages
+      const firstPartPages = nextPages.slice(0, MAX_MANUAL_PAGES);
+      try {
+        const tempIdx = buildManualAnalysisIndex({
+          documentId: params.documentId,
+          sourceFileName: params.fileName,
+          sourceMimeType: params.mimeType,
+          extractionMethod: extracted.extractionMethod,
+          metadata: {
+            operatorName: '',
+            reocLabel: '',
+            sourceIssuer: '',
+            manualTitle: fallbackTitle,
+            manualVersion: 'Unknown',
+            country: 'Australia',
+            region: 'National',
+            effectiveDateNote: '',
+            rightsConfirmed: params.rightsConfirmed,
+            rightsNote: params.rightsNote,
+          },
+          pages: firstPartPages,
+        });
+        const partAnalysis = analyzeManualInParts({
+          documentId: params.documentId,
+          fileName: params.fileName,
+          mimeType: params.mimeType,
+          extractionMethod: extracted.extractionMethod,
+          metadata: tempIdx.metadata,
+          pages: nextPages,
+          totalPdfPages: totalPdf,
+        });
+        sugTitle = cleanManualTitle(partAnalysis.sourceSuggestions?.titles[0]?.value || fallbackTitle);
+        sugVersion = cleanManualVersion(partAnalysis.sourceSuggestions?.versions[0]?.value || '');
+        sugDate = partAnalysis.sourceSuggestions?.dates[0]?.value?.trim() || '';
+        sugOperator = cleanSuggestedOperatorName(
+          partAnalysis.reocExtraction?.operatingAgency ||
+            partAnalysis.reocExtraction?.identity.tradingName ||
+            partAnalysis.reocExtraction?.identity.legalName ||
+            '',
+        );
+
+        const savedUri = await saveManualAnalysisIndex(tempIdx);
+        const existingDoc = localDocuments.find((d) => d.id === params.documentId);
+        if (existingDoc) {
+          await updateLocalDocument({
+            ...existingDoc,
+            analysisIndexUri: savedUri,
+            analysisStatus: 'ready',
+            manualMetadata: tempIdx.metadata,
+          });
         }
+      } catch {
+        // Non-fatal: guided import still holds extractedPages
       }
 
-      updateProgress({
-        step: totalPdf && nextRanges.length > 0 && range && range.endPage < totalPdf ? 2 : 3,
+      const unread = computeUnreadPageRanges(totalPdf ?? null, nextPages);
+      const nextStep: GuidedImportStep = totalPdf && unread.length > 0 ? 2 : 3;
+
+      const updated: GuidedImportProgress = {
+        ...params.baseProgress,
+        step: nextStep,
         extractedPages: nextPages,
         extractionMethod: extracted.extractionMethod,
         pageRangesAdded: nextRanges,
-        totalPdfPages: totalPdf,
-        operatorName: state.operatorName || sugOperator,
-        manualTitle: state.manualTitle || sugTitle,
-        manualVersion: state.manualVersion || sugVersion,
-        manualDate: state.manualDate || sugDate,
-      });
+        totalPdfPages: totalPdf ?? null,
+        operatorName: params.existingBasics.operatorName || sugOperator,
+        manualTitle: params.existingBasics.manualTitle || sugTitle,
+        manualVersion: params.existingBasics.manualVersion || sugVersion,
+        manualDate: params.existingBasics.manualDate || sugDate,
+      };
+      persistState(updated);
     } catch (err) {
       if (err instanceof ManualAnalysisCancelledError) {
         setNotice('Reading cancelled. Nothing was saved.');
-        updateProgress({ step: 1 });
+        persistState({ ...params.baseProgress, step: 1 });
       } else if (err instanceof ManualPageLimitError) {
         setPageLimitHit({ totalPages: err.totalPages, maxPages: err.maxPages });
         setPageRangeStart('1');
         setPageRangeEnd(String(Math.min(err.maxPages, err.totalPages)));
-        updateProgress({ totalPdfPages: err.totalPages });
+        persistState({ ...params.baseProgress, step: 2, totalPdfPages: err.totalPages });
       } else {
-        setError(err instanceof Error ? err.message : 'Could not read that file on this device.');
+        const msg = err instanceof Error ? err.message : 'Could not read that file on this device.';
+        if (/no longer available/i.test(msg) && params.range) {
+          setNeedReselectForPart(params.range);
+          setError('The original PDF file could not be found after restarting. Choose the same PDF file again to read the next part.');
+        } else {
+          setError(msg);
+        }
       }
     } finally {
       setBusy(false);
@@ -378,16 +520,97 @@ export default function ImportManualScreen() {
     });
   }
 
+  function changeOperationScope(nextOp: OperationType) {
+    if (nextOp === state.operationScope) return;
+    const hadDecisions =
+      Object.values(state.figureDecisions).some((d) => d !== undefined) || state.selectedAircraftIds.length > 0;
+    setEditFieldDraft({});
+    updateProgress({
+      operationScope: nextOp,
+      figureDecisions: {
+        maxHeightM: undefined,
+        peopleM: undefined,
+        verticalFt: undefined,
+        horizontalM: undefined,
+      },
+      selectedAircraftIds: [],
+    });
+    if (hadDecisions) {
+      setNotice(`Operation type changed to ${nextOp}. Previous figure and aircraft choices were cleared so you can review them for ${nextOp}.`);
+    }
+  }
+
   function toggleId(list: string[], id: string): string[] {
     return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
   }
 
-  async function saveReviewedImport() {
+  function getSelectedOpsForProc(procId: string, detectedOp: OperationType | null): OperationType[] {
+    if (procOpChoices[procId]) return procOpChoices[procId];
+    const saved = state.confirmedProcedures[procId];
+    if (saved?.operationTypes && saved.operationTypes.length > 0) return saved.operationTypes;
+    if (saved?.operationType) return [saved.operationType];
+    return detectedOp ? [detectedOp] : [];
+  }
+
+  function toggleProcOp(procId: string, op: OperationType, detectedOp: OperationType | null) {
+    const current = getSelectedOpsForProc(procId, detectedOp);
+    const next = current.includes(op) ? current.filter((x) => x !== op) : [...current, op];
+    setProcOpChoices((prev) => ({ ...prev, [procId]: next }));
+    const existing = state.confirmedProcedures[procId];
+    if (existing?.confirmed) {
+      updateProgress({
+        confirmedProcedures: {
+          ...state.confirmedProcedures,
+          [procId]: {
+            ...existing,
+            confirmed: next.length > 0,
+            operationType: next[0],
+            operationTypes: next,
+          },
+        },
+      });
+    }
+  }
+
+  function getConfirmedProcCount(): number {
+    return procSuggestions.filter((p) => state.confirmedProcedures[p.id]?.confirmed).length;
+  }
+
+  function areAllFourLimitsValid(): boolean {
+    const maxH = state.figureDecisions.maxHeightM?.value ?? '';
+    const people = state.figureDecisions.peopleM?.value ?? '';
+    const vert = state.figureDecisions.verticalFt?.value ?? '';
+    const horiz = state.figureDecisions.horizontalM?.value ?? '';
+    return (
+      parseDistance(maxH) !== null &&
+      parseDistance(people) !== null &&
+      parseDistance(vert) !== null &&
+      parseDistance(horiz) !== null
+    );
+  }
+
+  async function saveReviewedImport(allowWithoutProfile = false) {
     if (busy) return;
-    setBusy(true);
     setError(null);
+
+    if (canFillOperatorStores(state.ownership)) {
+      const opNameCheck = cleanSuggestedOperatorName(state.operatorName);
+      if (!opNameCheck) {
+        setError('Enter your operator name in Step 3 before saving.');
+        return;
+      }
+      // B7: Confirmed procedures must not vanish when limits are blank — warn before saving and offer to go back
+      const confirmedCount = getConfirmedProcCount();
+      if (confirmedCount > 0 && !areAllFourLimitsValid() && !allowWithoutProfile) {
+        setBlankLimitsWarning(true);
+        return;
+      }
+    }
+
+    setBlankLimitsWarning(false);
+    setBusy(true);
     const saved: string[] = [];
-    const missing: string[] = [];
+    const failedOrMissing: string[] = [];
 
     try {
       if (!canFillOperatorStores(state.ownership)) {
@@ -395,14 +618,15 @@ export default function ImportManualScreen() {
           step: 6,
           savedProfileVersionId: null,
           savedSummary: ['Kept as a reference document only. Nothing was written to your operating profile, ReOC record, or procedures.'],
-          missingSummary: [],
+          missingSummary: unreadPageRanges.length > 0 ? [`Pages not read: ${formatPageRanges(unreadPageRanges)}`] : [],
         });
         return;
       }
 
-      const opName = state.operatorName.trim();
+      const opName = cleanSuggestedOperatorName(state.operatorName);
       const profName = state.profileName.trim() || `${state.operationScope} Profile`;
-      const verLabel = state.manualVersion.trim() || '1.0';
+      const verLabel = cleanManualVersion(state.manualVersion) || '1.0';
+      const cleanTitle = cleanManualTitle(state.manualTitle) || cleanManualTitle(state.fileName);
 
       // 1. Save operating profile ONLY if all four limits were explicitly reviewed & provided
       const maxH = state.figureDecisions.maxHeightM?.value ?? '';
@@ -414,7 +638,6 @@ export default function ImportManualScreen() {
       let savedProfileId: string | null = null;
 
       if (
-        opName &&
         parseDistance(maxH) !== null &&
         parseDistance(people) !== null &&
         parseDistance(vert) !== null &&
@@ -435,7 +658,7 @@ export default function ImportManualScreen() {
           label: verLabel,
           operationType: state.operationScope,
           customOperation: '',
-          manual: state.manualTitle.trim(),
+          manual: cleanTitle,
           effectiveNote: state.manualDate.trim(),
           maxHeightM: maxH,
           peopleM: people,
@@ -449,13 +672,13 @@ export default function ImportManualScreen() {
           savedProfileId = updatedDoc?.profiles.find((p) => p.versions.some((v) => v.id === res.versionId))?.id ?? null;
           saved.push(`Operating profile saved: ${opName} · ${profName} v${verLabel} (not yet active).`);
         } else if (!res.ok) {
-          missing.push(`Operating profile not saved: ${res.error}`);
+          failedOrMissing.push(`Operating profile failed to save: ${res.error}`);
         }
       } else {
-        missing.push('Operating profile not created — one or more of the four limits were left blank.');
+        failedOrMissing.push('Operating profile not created — one or more of the four limits were left blank.');
       }
 
-      // 2. Save reviewed ReOC record items (people, contacts, approvals, requirements)
+      // 2. Save reviewed ReOC record items
       const chosenPeople = (reocExtraction?.keyPeople ?? []).filter((p) => state.acceptedPeopleIds.includes(p.id));
       const chosenContacts = (reocExtraction?.contacts ?? []).filter((ct) => state.acceptedContactIds.includes(ct.id));
       const chosenApprovals = allApprovals
@@ -463,11 +686,11 @@ export default function ImportManualScreen() {
         .map((a) => ({ ...a, confirmedByUser: false }));
       const chosenReqs = (reocExtraction?.requirements ?? []).filter((r) => state.acceptedRequirementIds.includes(r.id));
 
-      if (opName && (chosenPeople.length || chosenContacts.length || chosenApprovals.length || chosenReqs.length)) {
+      if (chosenPeople.length || chosenContacts.length || chosenApprovals.length || chosenReqs.length) {
         const rec = createBlankReocRecord(opName, reocExtraction?.reocHolder || opName);
         if (reocExtraction) {
           rec.identity = { ...reocExtraction.identity };
-          rec.operatingAgency = reocExtraction.operatingAgency || opName;
+          rec.operatingAgency = cleanSuggestedOperatorName(reocExtraction.operatingAgency) || opName;
         }
         rec.keyPeople = chosenPeople;
         rec.contacts = chosenContacts;
@@ -479,16 +702,16 @@ export default function ImportManualScreen() {
             `ReOC record saved: ${chosenPeople.length} people, ${chosenContacts.length} contacts, ${chosenApprovals.length} approvals (unconfirmed), ${chosenReqs.length} requirements.`,
           );
         } else {
-          missing.push(`ReOC record not saved: ${recRes.error}`);
+          failedOrMissing.push(`ReOC record failed to save: ${recRes.error}`);
         }
       } else {
-        missing.push('No ReOC people, contacts, approvals, or requirements selected.');
+        failedOrMissing.push('No ReOC people, contacts, approvals, or requirements selected.');
       }
 
-      // 3. Save reviewed agency frequencies
+      // 3. Save reviewed agency frequencies — name EVERY failure with its reason (B7)
       let freqCount = 0;
-      for (const f of freqSuggestions) {
-        if (!state.acceptedFrequencyIds.includes(f.id)) continue;
+      const selectedFreqs = freqSuggestions.filter((f) => state.acceptedFrequencyIds.includes(f.id));
+      for (const f of selectedFreqs) {
         const res = await agencyFrequencyStore.add({
           name: f.name,
           type: f.type,
@@ -496,45 +719,72 @@ export default function ImportManualScreen() {
           areaOrScope: '',
           whenToUse: f.whenToUse,
           sourceKind: 'manual',
-          sourceLabel: state.manualTitle.trim(),
-          sourcePage: f.pageNumber !== null ? `p. ${f.pageNumber}` : '',
+          sourceLabel: cleanTitle,
+          sourcePage: f.pageNumber !== null ? String(f.pageNumber) : f.sectionLabel,
           dateChecked: new Date().toISOString().slice(0, 10),
           operatorScope: opName,
         });
         if (res.ok) freqCount += 1;
+        else failedOrMissing.push(`Frequency "${f.name}" (${f.value}) failed to save: ${res.error}`);
       }
       if (freqCount > 0) saved.push(`Saved ${freqCount} standing agency frequenc${freqCount === 1 ? 'y' : 'ies'}.`);
-      else missing.push('No agency frequencies selected.');
+      else if (selectedFreqs.length === 0) failedOrMissing.push('No agency frequencies selected.');
 
-      // 4. Save confirmed procedures (one at a time)
+      // 4. Save confirmed procedures — name EVERY failure, never say "No procedures confirmed" when confirmed ones could not save (B7)
+      const confirmedProcs = procSuggestions.filter((p) => state.confirmedProcedures[p.id]?.confirmed);
       let procCount = 0;
-      if (savedProfileId && savedVersionId) {
-        for (const p of procSuggestions) {
+      if (confirmedProcs.length === 0) {
+        failedOrMissing.push('No manual procedures confirmed.');
+      } else if (!savedProfileId || !savedVersionId) {
+        failedOrMissing.push(
+          `${confirmedProcs.length} confirmed procedure${confirmedProcs.length === 1 ? '' : 's'} could not be saved because no operating profile was created (complete all four limits in Step 4).`,
+        );
+      } else {
+        for (const p of confirmedProcs) {
           const decision = state.confirmedProcedures[p.id];
-          if (!decision?.confirmed) continue;
+          const ops =
+            decision.operationTypes && decision.operationTypes.length > 0
+              ? decision.operationTypes
+              : decision.operationType
+                ? [decision.operationType]
+                : [];
+          if (ops.length === 0) {
+            failedOrMissing.push(`Procedure "${p.heading}" failed to save: no operation type selected.`);
+            continue;
+          }
+          const wordingToSave = (decision.editedWording ?? p.exactWording).trim();
           const res = await flightProcedureStore.add({
             profileId: savedProfileId,
             versionId: savedVersionId,
             situation: p.situation,
-            operationType: decision.operationType,
-            exactWording: `${p.heading}\n${p.exactWording}`,
-            document: state.manualTitle.trim() || state.fileName,
+            operationType: ops[0],
+            operationTypes: ops,
+            heading: p.heading,
+            exactWording: wordingToSave,
+            document: cleanTitle,
             version: verLabel,
             page: p.pageRangeLabel,
             dateConfirmed: new Date().toISOString().slice(0, 10),
             confirmed: true,
           });
           if (res.ok) procCount += 1;
+          else failedOrMissing.push(`Procedure "${p.heading}" failed to save: ${res.error}`);
+        }
+        if (procCount > 0) {
+          saved.push(`Saved ${procCount} confirmed procedure${procCount === 1 ? '' : 's'}.`);
         }
       }
-      if (procCount > 0) saved.push(`Saved ${procCount} confirmed procedure${procCount === 1 ? '' : 's'}.`);
-      else missing.push('No manual procedures confirmed.');
+
+      // A4: State any unread page ranges in final summary
+      if (unreadPageRanges.length > 0) {
+        failedOrMissing.push(`Pages not read: ${formatPageRanges(unreadPageRanges)} (of ${state.totalPdfPages} total pages).`);
+      }
 
       updateProgress({
         step: 6,
         savedProfileVersionId: savedVersionId,
         savedSummary: saved,
-        missingSummary: missing,
+        missingSummary: failedOrMissing,
       });
     } finally {
       setBusy(false);
@@ -580,9 +830,9 @@ export default function ImportManualScreen() {
         ))}
       </View>
 
-      {readBlocked || storageError ? (
+      {readBlocked || storageError || saveProgressError ? (
         <Callout title="Import progress storage" tone="danger">
-          {storageError ?? 'Saved import progress could not be read. Existing data was preserved.'}
+          {saveProgressError ?? storageError ?? 'Saved import progress could not be read. Existing data was preserved.'}
         </Callout>
       ) : null}
       {error ? <Callout title="Check this step" tone="danger">{error}</Callout> : null}
@@ -609,18 +859,36 @@ export default function ImportManualScreen() {
               I am permitted to keep this copy and its extracted text on this device.
             </Text>
           </Pressable>
-          <ActionButton
-            icon="upload"
-            label={busy ? 'Opening…' : 'Choose manual file'}
-            disabled={busy}
-            onPress={() => void chooseFile()}
-            testID="import-choose-file"
-          />
+
+          {confirmStartAgain ? (
+            <Callout title="Start again with a new manual?" tone="warning">
+              <Text style={{ color: c.foreground, fontSize: ui.fs(14) }} testID="import-start-again-prompt">
+                {`Start again with a new manual? Your unsaved choices for ${state.fileName || 'the current manual'} will be cleared.`}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton secondary label="Cancel" onPress={() => setConfirmStartAgain(false)} testID="import-start-again-cancel" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton label="Start again" onPress={() => void chooseFile()} testID="import-start-again-confirm" />
+                </View>
+              </View>
+            </Callout>
+          ) : (
+            <ActionButton
+              icon="upload"
+              label={busy ? 'Opening…' : 'Choose manual file'}
+              disabled={busy}
+              onPress={onChooseFilePress}
+              testID="import-choose-file"
+            />
+          )}
+
           {state.extractedPages.length > 0 ? (
             <ActionButton
               secondary
               icon="play"
-              label={`Resume previous import (${state.fileName})`}
+              label={`Resume (${state.fileName})`}
               onPress={() => updateProgress({ step: 3 })}
               testID="import-resume"
             />
@@ -650,8 +918,8 @@ export default function ImportManualScreen() {
 
           {pageLimitHit ? (
             <View style={{ gap: 8 }} testID="import-page-range-panel">
-              <Callout title={`File has ${pageLimitHit.totalPages} pages (limit is ${pageLimitHit.maxPages} per pass)`} tone="warning">
-                Choose a page range of up to {pageLimitHit.maxPages} pages to add as part of one document set, or split the PDF into smaller files before importing. Reading never stops silently part-way.
+              <Callout title={`File has ${pageLimitHit.totalPages} pages (limit is ${pageLimitHit.maxPages} per part)`} tone="warning">
+                Read this PDF in parts of up to {pageLimitHit.maxPages} pages. All parts are merged into one review, and any unread pages are shown in the final summary.
               </Callout>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <View style={{ flex: 1 }}>
@@ -669,11 +937,29 @@ export default function ImportManualScreen() {
                   onPress={() => {
                     const s = Math.max(1, Number.parseInt(pageRangeStart, 10) || 1);
                     const e = Math.min(pageLimitHit.totalPages, Number.parseInt(pageRangeEnd, 10) || MAX_MANUAL_PAGES);
-                    if (e - s + 1 > MAX_MANUAL_PAGES) {
-                      setError(`Select at most ${MAX_MANUAL_PAGES} pages at a time.`);
+                    if (e < s || e - s + 1 > MAX_MANUAL_PAGES) {
+                      setError(`Select between 1 and ${MAX_MANUAL_PAGES} pages at a time.`);
                       return;
                     }
-                    void runExtraction(state.fileName, state.mimeType, localUri, { startPage: s, endPage: e }, state.extractedPages.length > 0);
+                    void runExtraction({
+                      documentId: state.documentId ?? 'guided-import-doc',
+                      fileName: state.fileName,
+                      mimeType: state.mimeType,
+                      uri: localUri,
+                      fileSize: state.fileSize ?? null,
+                      rightsConfirmed: state.rightsConfirmed,
+                      rightsNote: state.rightsNote,
+                      existingPages: state.extractedPages,
+                      existingRanges: state.pageRangesAdded,
+                      existingBasics: {
+                        operatorName: state.operatorName,
+                        manualTitle: state.manualTitle,
+                        manualVersion: state.manualVersion,
+                        manualDate: state.manualDate,
+                      },
+                      baseProgress: state,
+                      range: { startPage: s, endPage: e },
+                    });
                   }}
                   testID="import-read-range"
                 />
@@ -686,17 +972,74 @@ export default function ImportManualScreen() {
             </View>
           ) : null}
 
-          {state.pageRangesAdded.length > 0 && state.totalPdfPages ? (
-            <View style={{ gap: 6 }}>
+          {/* A4: Multi-part progress, Read next part (201-400), and Continue with pages read so far */}
+          {state.extractedPages.length > 0 && state.totalPdfPages ? (
+            <View style={{ gap: 8 }} testID="import-multipart-panel">
               <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
-                Parts read so far ({state.extractedPages.length} of {state.totalPdfPages} pages):
+                Pages read: {state.extractedPages.length} of {state.totalPdfPages}
               </Text>
               {state.pageRangesAdded.map((r, i) => (
-                <Text key={i} style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>
+                <Text key={`${r.startPage}-${r.endPage}-${i}`} style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>
                   • Part {i + 1}: pages {r.startPage}–{r.endPage}
                 </Text>
               ))}
-              <ActionButton label="Continue to Step 3: Check basics" icon="arrow-right" onPress={() => updateProgress({ step: 3 })} />
+              {unreadPageRanges.length > 0 ? (
+                <Text style={{ color: c.destructive, fontSize: ui.fs(13), fontWeight: '700' }} testID="import-unread-ranges">
+                  Pages not yet read: {formatPageRanges(unreadPageRanges)}
+                </Text>
+              ) : (
+                <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '700' }}>
+                  All pages have been read.
+                </Text>
+              )}
+
+              {nextPartRange ? (
+                needReselectForPart || !localUri ? (
+                  <ActionButton
+                    label={`Choose ${state.fileName} to read ${nextPartRange.startPage}–${nextPartRange.endPage}`}
+                    icon="upload"
+                    disabled={busy}
+                    onPress={() => void reselectFileForNextPart(nextPartRange)}
+                    testID="import-reselect-next-part"
+                  />
+                ) : (
+                  <ActionButton
+                    label={`Read next part (${nextPartRange.startPage}–${nextPartRange.endPage})`}
+                    icon="book-open"
+                    disabled={busy}
+                    onPress={() =>
+                      void runExtraction({
+                        documentId: state.documentId ?? 'guided-import-doc',
+                        fileName: state.fileName,
+                        mimeType: state.mimeType,
+                        uri: localUri,
+                        fileSize: state.fileSize ?? null,
+                        rightsConfirmed: state.rightsConfirmed,
+                        rightsNote: state.rightsNote,
+                        existingPages: state.extractedPages,
+                        existingRanges: state.pageRangesAdded,
+                        existingBasics: {
+                          operatorName: state.operatorName,
+                          manualTitle: state.manualTitle,
+                          manualVersion: state.manualVersion,
+                          manualDate: state.manualDate,
+                        },
+                        baseProgress: state,
+                        range: nextPartRange,
+                      })
+                    }
+                    testID="import-read-next-part"
+                  />
+                )
+              ) : null}
+
+              <ActionButton
+                secondary={Boolean(nextPartRange)}
+                label={nextPartRange ? 'Continue with pages read so far' : 'Next'}
+                icon="arrow-right"
+                onPress={() => updateProgress({ step: 3 })}
+                testID="import-continue-partial"
+              />
             </View>
           ) : null}
 
@@ -709,25 +1052,27 @@ export default function ImportManualScreen() {
         <Panel>
           <SectionHeading title="3. Check the basics" detail="Accept or correct what was found on the opening pages." />
           <TextField
-            label={`Operator name${reocExtraction?.identity.sourcePage ? ` (suggested from p. ${reocExtraction.identity.sourcePage})` : ''}`}
+            label={`Operator name${reocExtraction?.identity.sourcePage ? ` (found on p. ${reocExtraction.identity.sourcePage})` : ''}`}
             value={state.operatorName}
             onChangeText={(v) => updateProgress({ operatorName: v })}
+            placeholder="Not found, enter your operator name"
             testID="import-operator-name"
           />
           <TextField
-            label={`Manual title${sourceSuggestions?.titles[0]?.pageNumber ? ` (suggested from p. ${sourceSuggestions.titles[0].pageNumber})` : ''}`}
+            label={`Manual title${sourceSuggestions?.titles[0]?.pageNumber ? ` (found on p. ${sourceSuggestions.titles[0].pageNumber})` : ''}`}
             value={state.manualTitle}
             onChangeText={(v) => updateProgress({ manualTitle: v })}
             testID="import-manual-title"
           />
           <TextField
-            label={`Version${sourceSuggestions?.versions[0]?.pageNumber ? ` (suggested from p. ${sourceSuggestions.versions[0].pageNumber})` : ''}`}
+            label={`Version${sourceSuggestions?.versions[0]?.pageNumber ? ` (found on p. ${sourceSuggestions.versions[0].pageNumber})` : ''}`}
             value={state.manualVersion}
             onChangeText={(v) => updateProgress({ manualVersion: v })}
+            placeholder="e.g. 1.0"
             testID="import-manual-version"
           />
           <TextField
-            label={`Date${sourceSuggestions?.dates[0]?.pageNumber ? ` (suggested from p. ${sourceSuggestions.dates[0].pageNumber})` : ''}`}
+            label={`Date${sourceSuggestions?.dates[0]?.pageNumber ? ` (found on p. ${sourceSuggestions.dates[0].pageNumber})` : ''}`}
             value={state.manualDate}
             onChangeText={(v) => updateProgress({ manualDate: v })}
             testID="import-manual-date"
@@ -786,16 +1131,26 @@ export default function ImportManualScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <ActionButton
-                label={canFillOperatorStores(state.ownership) ? 'Next: Figures' : 'Finish (reference only)'}
+                label={canFillOperatorStores(state.ownership) ? 'Next' : 'Finish'}
                 icon="arrow-right"
                 disabled={!state.ownership}
                 onPress={() => {
                   if (!state.ownership) return;
                   if (!canFillOperatorStores(state.ownership)) {
                     void saveReviewedImport();
-                  } else {
-                    updateProgress({ step: 4 });
+                    return;
                   }
+                  if (!cleanSuggestedOperatorName(state.operatorName)) {
+                    setError('Enter your operator name before continuing.');
+                    return;
+                  }
+                  setError(null);
+                  updateProgress({
+                    step: 4,
+                    operatorName: cleanSuggestedOperatorName(state.operatorName),
+                    manualTitle: cleanManualTitle(state.manualTitle),
+                    manualVersion: cleanManualVersion(state.manualVersion),
+                  });
                 }}
                 testID="import-next-3"
               />
@@ -811,7 +1166,7 @@ export default function ImportManualScreen() {
           <Seg
             label="Operation type for this profile"
             value={state.operationScope}
-            onChange={(v: OperationType) => updateProgress({ operationScope: v })}
+            onChange={changeOperationScope}
             options={[
               ['VLOS', 'VLOS'],
               ['EVLOS', 'EVLOS'],
@@ -832,6 +1187,13 @@ export default function ImportManualScreen() {
             const suggested = summary?.suggestedValue ?? '';
             const firstCand = summary?.candidates[0];
             const editVal = editFieldDraft[field] ?? decision?.value ?? suggested;
+            // B12: Plain English location + quoted sentence
+            const locationText = firstCand
+              ? formatPageOrSection(firstCand.pageNumber, firstCand.section)
+              : '';
+            const quotedSentence = firstCand?.originalWording
+              ? `“${firstCand.originalWording.trim().slice(0, 180)}”`
+              : '';
             return (
               <View key={field} style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 6 }} testID={`figure-row-${field}`}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
@@ -842,8 +1204,10 @@ export default function ImportManualScreen() {
                 </View>
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>
                   {suggested
-                    ? `Suggested: ${suggested} ${unit}${firstCand?.pageNumber ? ` (p. ${firstCand.pageNumber})` : ''} — ${summary?.reason ?? ''}`
-                    : summary?.reason ?? 'Not found in this manual.'}
+                    ? `Suggested: ${suggested} ${unit} — Found on ${locationText}${quotedSentence ? `: ${quotedSentence}` : ''}`
+                    : summary?.status === 'conflict'
+                      ? summary.reason
+                      : 'Not found in this manual.'}
                 </Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   {suggested ? (
@@ -909,7 +1273,7 @@ export default function ImportManualScreen() {
 
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
             <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => updateProgress({ step: 3 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next: Check the rest" icon="arrow-right" onPress={() => updateProgress({ step: 5 })} testID="import-next-4" /></View>
+            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => updateProgress({ step: 5 })} testID="import-next-4" /></View>
           </View>
         </Panel>
       ) : null}
@@ -952,7 +1316,7 @@ export default function ImportManualScreen() {
                     <Pressable key={p.id} onPress={() => updateProgress({ acceptedPeopleIds: toggleId(state.acceptedPeopleIds, p.id) })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}>
                       <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
                       <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                        {p.position}: {p.name}{p.sourcePage ? ` (p. ${p.sourcePage})` : ''}
+                        {p.position}: {p.name} ({formatPageOrSection(p.sourcePage)})
                       </Text>
                     </Pressable>
                   );
@@ -973,7 +1337,7 @@ export default function ImportManualScreen() {
                     <Pressable key={ct.id} onPress={() => updateProgress({ acceptedContactIds: toggleId(state.acceptedContactIds, ct.id) })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}>
                       <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
                       <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                        {ct.nameOrRole}: {ct.number}{ct.sourcePage ? ` (p. ${ct.sourcePage})` : ''}
+                        {ct.nameOrRole}: {ct.number} ({formatPageOrSection(ct.sourcePage)})
                       </Text>
                     </Pressable>
                   );
@@ -995,7 +1359,7 @@ export default function ImportManualScreen() {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
                         <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
-                          {f.name} · {f.value}{f.pageNumber ? ` (p. ${f.pageNumber})` : ''}
+                          {f.name} · {f.value} ({f.sectionLabel})
                         </Text>
                       </View>
                       <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }}>{f.sourceExcerpt}</Text>
@@ -1027,26 +1391,41 @@ export default function ImportManualScreen() {
             </View>
           ) : null}
 
+          {/* B8: Requirements show first 30 with "Showing 30 of N" and Show more */}
           {state.activeGroup === 'requirements' ? (
             <View style={{ gap: 6 }}>
               <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Requirements</Text>
               {(reocExtraction?.requirements.length ?? 0) === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No requirements extracted from this manual.</Text>
               ) : (
-                reocExtraction?.requirements.slice(0, 30).map((r) => {
-                  const kept = state.acceptedRequirementIds.includes(r.id);
-                  return (
-                    <Pressable key={r.id} onPress={() => updateProgress({ acceptedRequirementIds: toggleId(state.acceptedRequirementIds, r.id) })} style={{ minHeight: 48, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6, gap: 4 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                        <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800', flex: 1 }}>
-                          {r.operation} · {r.group}{r.sourcePage ? ` (p. ${r.sourcePage})` : ''}
-                        </Text>
-                      </View>
-                      <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>{r.exactWording}</Text>
-                    </Pressable>
-                  );
-                })
+                <>
+                  <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '700' }} testID="requirements-showing-count">
+                    {`Showing ${Math.min(reqVisibleCount, reocExtraction!.requirements.length)} of ${reocExtraction!.requirements.length}`}
+                  </Text>
+                  {reocExtraction!.requirements.slice(0, reqVisibleCount).map((r) => {
+                    const kept = state.acceptedRequirementIds.includes(r.id);
+                    return (
+                      <Pressable key={r.id} onPress={() => updateProgress({ acceptedRequirementIds: toggleId(state.acceptedRequirementIds, r.id) })} style={{ minHeight: 48, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6, gap: 4 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800', flex: 1 }}>
+                            {r.operation} · {r.group} ({formatPageOrSection(r.sourcePage)})
+                          </Text>
+                        </View>
+                        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>{r.exactWording}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  {reqVisibleCount < reocExtraction!.requirements.length ? (
+                    <ActionButton
+                      secondary
+                      icon="chevron-down"
+                      label="Show more"
+                      onPress={() => setReqVisibleCount((n) => n + 30)}
+                      testID="requirements-show-more"
+                    />
+                  ) : null}
+                </>
               )}
             </View>
           ) : null}
@@ -1060,67 +1439,192 @@ export default function ImportManualScreen() {
                 </Text>
               ) : (
                 procSuggestions.map((p) => {
-                  const chosenOp = procOpChoices[p.id] ?? p.operationType;
-                  const confirmed = Boolean(state.confirmedProcedures[p.id]?.confirmed);
+                  const decision = state.confirmedProcedures[p.id];
+                  const selectedOps = getSelectedOpsForProc(p.id, p.operationType);
+                  const confirmed = Boolean(decision?.confirmed);
+                  const currentWording = decision?.editedWording ?? p.exactWording;
+                  const tooLong = currentWording.length > PROCEDURE_SAVE_CHAR_LIMIT;
+                  const needsIncompleteAck = p.mayBeIncomplete && !decision?.incompleteChecked;
+                  const sourceExpanded = Boolean(expandedSourceIds[p.id]);
+                  const locLabel = p.pageStart !== null ? `p. ${p.pageRangeLabel}` : p.pageRangeLabel;
+
                   return (
                     <View key={p.id} style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 6 }} testID={`suggested-proc-${p.id}`}>
                       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                         <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800', flex: 1 }}>
-                          {p.heading} ({PROCEDURE_SITUATION_LABELS[p.situation]} · p. {p.pageRangeLabel})
+                          {p.heading} ({PROCEDURE_SITUATION_LABELS[p.situation]} · {locLabel})
                         </Text>
                         {p.mayBeIncomplete ? <Badge tone="warning">Check: may be incomplete</Badge> : null}
                       </View>
                       {p.incompleteReason ? (
                         <Text style={{ color: c.destructive, fontSize: ui.fs(13), fontWeight: '700' }}>{p.incompleteReason}</Text>
                       ) : null}
-                      <Text selectable style={{ color: c.foreground, fontSize: ui.fs(14), lineHeight: 20 }}>
-                        {p.exactWording}
-                      </Text>
-                      <View style={{ backgroundColor: c.background, borderLeftWidth: 3, borderLeftColor: c.border, padding: 8 }}>
-                        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '800' }}>SOURCE PAGE TEXT</Text>
-                        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }} numberOfLines={8}>
-                          {p.sourcePageText}
-                        </Text>
+                      {tooLong ? (
+                        <Callout title="Wording exceeds 4,000-character limit" tone="danger">
+                          {`This wording is ${currentWording.length.toLocaleString()} characters. Edit it to ${PROCEDURE_SAVE_CHAR_LIMIT.toLocaleString()} characters or fewer after checking your manual before confirming.`}
+                        </Callout>
+                      ) : null}
+
+                      {procEditingId === p.id ? (
+                        <View style={{ gap: 6 }}>
+                          <TextField
+                            label="Edit procedure wording (leaves unconfirmed)"
+                            value={procEditDraft}
+                            onChangeText={setProcEditDraft}
+                            multiline
+                            testID={`edit-proc-input-${p.id}`}
+                          />
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <View style={{ flex: 1 }}>
+                              <ActionButton secondary label="Cancel" onPress={() => setProcEditingId(null)} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <ActionButton
+                                label="Save edit"
+                                onPress={() => {
+                                  updateProgress({
+                                    confirmedProcedures: {
+                                      ...state.confirmedProcedures,
+                                      [p.id]: {
+                                        ...decision,
+                                        confirmed: false,
+                                        editedWording: procEditDraft.trim(),
+                                        operationType: selectedOps[0],
+                                        operationTypes: selectedOps,
+                                      },
+                                    },
+                                  });
+                                  setProcEditingId(null);
+                                }}
+                                testID={`save-proc-edit-${p.id}`}
+                              />
+                            </View>
+                          </View>
+                        </View>
+                      ) : (
+                        <>
+                          <Text selectable style={{ color: c.foreground, fontSize: ui.fs(14), lineHeight: 20 }}>
+                            {currentWording}
+                          </Text>
+                          <ActionButton
+                            secondary
+                            icon="edit-2"
+                            label="Edit wording"
+                            onPress={() => {
+                              setProcEditingId(p.id);
+                              setProcEditDraft(currentWording);
+                            }}
+                            testID={`edit-proc-btn-${p.id}`}
+                          />
+                        </>
+                      )}
+
+                      {/* A2: Full source page text of ALL pages spanned (scrollable / expandable) */}
+                      <View style={{ backgroundColor: c.background, borderLeftWidth: 3, borderLeftColor: c.border, padding: 8, gap: 6 }}>
+                        <Pressable
+                          onPress={() => setExpandedSourceIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
+                          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 36 }}
+                          testID={`toggle-source-text-${p.id}`}
+                        >
+                          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '800' }}>
+                            SOURCE PAGE TEXT ({sourceExpanded ? 'HIDE FULL TEXT' : 'SHOW FULL SOURCE'})
+                          </Text>
+                        </Pressable>
+                        {sourceExpanded ? (
+                          <ScrollView style={{ maxHeight: 320 }} nestedScrollEnabled>
+                            <Text selectable style={{ color: c.mutedForeground, fontSize: ui.fs(12), lineHeight: 18 }}>
+                              {p.sourcePageText}
+                            </Text>
+                          </ScrollView>
+                        ) : (
+                          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }} numberOfLines={4}>
+                            {p.sourcePageText}
+                          </Text>
+                        )}
                       </View>
-                      <View style={{ gap: 4 }}>
+
+                      {/* A3: Operation type with reason or multi-select when unstated */}
+                      <View style={{ gap: 6 }}>
                         <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800' }}>
                           {p.operationType
-                            ? `Detected operation type: ${p.operationType}`
-                            : 'Operation type not stated in section — choose which operation this applies to:'}
+                            ? `Detected: ${p.operationType}${p.operationTypeReason ? ` (${p.operationTypeReason})` : ''}`
+                            : 'Which operations does this apply to? (pick one or more)'}
                         </Text>
-                        <Seg
-                          label="Operation type"
-                          value={chosenOp ?? ''}
-                          onChange={(v: string) => {
-                            const op = v as OperationType;
-                            setProcOpChoices((prev) => ({ ...prev, [p.id]: op }));
-                            if (confirmed) {
-                              updateProgress({
-                                confirmedProcedures: {
-                                  ...state.confirmedProcedures,
-                                  [p.id]: { confirmed: true, operationType: op },
-                                },
-                              });
-                            }
-                          }}
-                          options={[
-                            ['VLOS', 'VLOS'],
-                            ['EVLOS', 'EVLOS'],
-                            ['BVLOS', 'BVLOS'],
-                          ] as const}
-                        />
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {OPERATION_TYPES.map((op) => {
+                            const active = selectedOps.includes(op);
+                            return (
+                              <Pressable
+                                key={op}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: active }}
+                                onPress={() => toggleProcOp(p.id, op, p.operationType)}
+                                testID={`proc-op-${p.id}-${op}`}
+                                style={{
+                                  minHeight: 44,
+                                  paddingHorizontal: 14,
+                                  justifyContent: 'center',
+                                  borderWidth: 2,
+                                  borderColor: c.ink,
+                                  backgroundColor: active ? c.ink : c.background,
+                                }}
+                              >
+                                <Text style={{ color: active ? c.background : c.foreground, fontWeight: '800', fontSize: ui.fs(13) }}>
+                                  {op}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
                       </View>
+
+                      {/* A2: Second deliberate step when flagged incomplete */}
+                      {p.mayBeIncomplete ? (
+                        <Pressable
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: Boolean(decision?.incompleteChecked) }}
+                          onPress={() =>
+                            updateProgress({
+                              confirmedProcedures: {
+                                ...state.confirmedProcedures,
+                                [p.id]: {
+                                  ...decision,
+                                  confirmed: decision?.incompleteChecked ? false : Boolean(decision?.confirmed),
+                                  incompleteChecked: !decision?.incompleteChecked,
+                                  operationType: selectedOps[0],
+                                  operationTypes: selectedOps,
+                                },
+                              },
+                            })
+                          }
+                          testID={`proc-incomplete-ack-${p.id}`}
+                          style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                        >
+                          <Badge tone={decision?.incompleteChecked ? 'good' : 'warning'}>
+                            {decision?.incompleteChecked ? 'CHECKED' : 'REQUIRED'}
+                          </Badge>
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '700', flex: 1 }}>
+                            I have checked the full wording against my manual
+                          </Text>
+                        </Pressable>
+                      ) : null}
+
                       <ActionButton
                         secondary={confirmed}
                         icon={confirmed ? 'check-circle' : 'check'}
                         label={confirmed ? 'Confirmed (tap to undo)' : 'Confirm this procedure'}
-                        disabled={!chosenOp}
+                        disabled={selectedOps.length === 0 || tooLong || (!confirmed && needsIncompleteAck)}
                         onPress={() => {
-                          if (!chosenOp) return;
+                          if (selectedOps.length === 0 || tooLong) return;
                           updateProgress({
                             confirmedProcedures: {
                               ...state.confirmedProcedures,
-                              [p.id]: { confirmed: !confirmed, operationType: chosenOp },
+                              [p.id]: {
+                                ...decision,
+                                confirmed: !confirmed,
+                                operationType: selectedOps[0],
+                                operationTypes: selectedOps,
+                              },
                             },
                           });
                         }}
@@ -1143,14 +1647,43 @@ export default function ImportManualScreen() {
             />
           ) : null}
 
+          {/* B7: Warn before saving when confirmed procedures exist but limits are blank */}
+          {blankLimitsWarning ? (
+            <Callout title="Limits are blank — confirmed procedures cannot be attached yet" tone="warning">
+              <Text style={{ color: c.foreground, fontSize: ui.fs(14) }} testID="import-blank-limits-warning">
+                {`You confirmed ${getConfirmedProcCount()} procedure(s), but one or more of the four limits in Step 4 are blank. Go back to enter the four limits so your procedures can be saved with your profile.`}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    label="Go back"
+                    onPress={() => {
+                      setBlankLimitsWarning(false);
+                      updateProgress({ step: 4 });
+                    }}
+                    testID="import-blank-limits-back"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    label="Save anyway"
+                    onPress={() => void saveReviewedImport(true)}
+                    testID="import-blank-limits-anyway"
+                  />
+                </View>
+              </View>
+            </Callout>
+          ) : null}
+
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
             <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => updateProgress({ step: 4 })} /></View>
             <View style={{ flex: 1 }}>
               <ActionButton
-                label={busy ? 'Saving…' : 'Save reviewed items'}
+                label={busy ? 'Saving…' : 'Save'}
                 icon="save"
                 disabled={busy}
-                onPress={() => void saveReviewedImport()}
+                onPress={() => void saveReviewedImport(false)}
                 testID="import-save"
               />
             </View>
@@ -1168,7 +1701,7 @@ export default function ImportManualScreen() {
             </Callout>
           ) : null}
           {state.missingSummary.length > 0 ? (
-            <Callout title="What is still missing" tone="warning">
+            <Callout title="Not saved or still missing" tone="warning">
               {state.missingSummary.join('\n')}
             </Callout>
           ) : null}
@@ -1191,11 +1724,13 @@ export default function ImportManualScreen() {
             secondary
             label="Start another import"
             onPress={() => {
+              clearLocalComponentState();
               const fresh = createInitialGuidedImportProgress();
               setState(fresh);
-              setActivated(false);
+              setLocalUri(null);
               void guidedImportStore.clear();
             }}
+            testID="import-start-another"
           />
           <ActionButton secondary label="Done" onPress={() => router.navigate('/')} testID="import-done" />
         </Panel>

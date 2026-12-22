@@ -34,6 +34,10 @@ export type FlightProcedureEntry = {
   versionId: string;
   situation: ProcedureSituation;
   operationType: OperationType;
+  /** Optional multi-operation assignment (e.g. ['VLOS', 'EVLOS']). When absent, [operationType] applies. */
+  operationTypes?: OperationType[];
+  /** Optional manual section heading kept visually separate from exactWording on flying screens. */
+  heading?: string;
   exactWording: string;
   document: string;
   version: string;
@@ -79,10 +83,26 @@ function isOperationType(v: unknown): v is OperationType {
   return v === 'VLOS' || v === 'EVLOS' || v === 'BVLOS';
 }
 
+function normalizeOperationTypes(primary: OperationType, list?: readonly OperationType[]): OperationType[] | undefined {
+  if (!Array.isArray(list) || list.length === 0) return undefined;
+  const unique = Array.from(new Set(list.filter(isOperationType)));
+  if (unique.length === 0) return undefined;
+  if (unique.length === 1 && unique[0] === primary) return undefined;
+  return unique;
+}
+
+export function entryAppliesToOperation(entry: Pick<FlightProcedureEntry, 'operationType' | 'operationTypes'>, operationType: OperationType): boolean {
+  if (entry.operationTypes && entry.operationTypes.length > 0) {
+    return entry.operationTypes.includes(operationType);
+  }
+  return entry.operationType === operationType;
+}
+
 export function validateProcedureInput(input: FlightProcedureInput): { ok: true; value: FlightProcedureInput } | { ok: false; error: string } {
   const profileId = input.profileId.trim();
   const versionId = input.versionId.trim();
   const exactWording = input.exactWording.trim();
+  const heading = typeof input.heading === 'string' ? input.heading.trim().slice(0, 140) : '';
   const document = input.document.trim();
   const version = input.version.trim();
   const page = input.page.trim();
@@ -96,6 +116,8 @@ export function validateProcedureInput(input: FlightProcedureInput): { ok: true;
   if (exactWording.length > 4000) return { ok: false, error: 'Procedure wording must be 4,000 characters or fewer.' };
   if (input.confirmed && !document) return { ok: false, error: 'Enter the source document title before confirming.' };
 
+  const operationTypes = normalizeOperationTypes(input.operationType, input.operationTypes);
+
   return {
     ok: true,
     value: {
@@ -103,10 +125,12 @@ export function validateProcedureInput(input: FlightProcedureInput): { ok: true;
       versionId,
       situation: input.situation,
       operationType: input.operationType,
+      ...(operationTypes ? { operationTypes } : {}),
+      ...(heading ? { heading } : {}),
       exactWording,
       document: document.slice(0, 120),
       version: version.slice(0, 40),
-      page: page.slice(0, 40),
+      page: page.slice(0, 80),
       dateConfirmed: input.confirmed ? (dateConfirmed || new Date().toISOString().slice(0, 10)).slice(0, 40) : '',
       confirmed: Boolean(input.confirmed),
       ...(carriedFromVersion && !input.confirmed ? { carriedFromVersion } : {}),
@@ -133,16 +157,25 @@ function sanitizeStoredEntry(raw: unknown): FlightProcedureEntry | null {
     typeof r.carriedFromVersion === 'string' && r.carriedFromVersion.trim()
       ? r.carriedFromVersion.trim().slice(0, 40)
       : undefined;
+  const heading =
+    typeof r.heading === 'string' && r.heading.trim()
+      ? r.heading.trim().slice(0, 140)
+      : undefined;
+  const operationTypes = Array.isArray(r.operationTypes)
+    ? normalizeOperationTypes(r.operationType, r.operationTypes as OperationType[])
+    : undefined;
   return {
     id: r.id.trim(),
     profileId: r.profileId.trim(),
     versionId: r.versionId.trim(),
     situation: r.situation,
     operationType: r.operationType,
+    ...(operationTypes ? { operationTypes } : {}),
+    ...(heading ? { heading } : {}),
     exactWording: r.exactWording.trim().slice(0, 4000),
     document: typeof r.document === 'string' ? r.document.trim().slice(0, 120) : '',
     version: typeof r.version === 'string' ? r.version.trim().slice(0, 40) : '',
-    page: typeof r.page === 'string' ? r.page.trim().slice(0, 40) : '',
+    page: typeof r.page === 'string' ? r.page.trim().slice(0, 80) : '',
     dateConfirmed: typeof r.dateConfirmed === 'string' ? r.dateConfirmed.trim().slice(0, 40) : '',
     confirmed: r.confirmed,
     ...(carriedFromVersion ? { carriedFromVersion } : {}),
@@ -204,17 +237,27 @@ export function confirmedProceduresForVersion(
       e.confirmed &&
       e.profileId === profileId &&
       e.versionId === versionId &&
-      e.operationType === operationType &&
+      entryAppliesToOperation(e, operationType) &&
       (!situation || e.situation === situation),
   );
 }
 
 export function formatProcedureSource(entry: FlightProcedureEntry): string {
+  const cleanPage = entry.page.trim();
+  const pagePart = !cleanPage
+    ? ''
+    : /^(?:section:|p\.\s*)/i.test(cleanPage)
+      ? cleanPage
+      : `p. ${cleanPage}`;
+  const opsLabel =
+    entry.operationTypes && entry.operationTypes.length > 0
+      ? entry.operationTypes.join('/')
+      : entry.operationType;
   const parts = [
     entry.document || 'Operator manual',
-    entry.version ? `v${entry.version}` : '',
-    entry.page ? `p. ${entry.page}` : '',
-    entry.operationType,
+    entry.version ? `v${entry.version.replace(/^(?:version|ver\.?|rev\.?|v)\s*/i, '')}` : '',
+    pagePart,
+    opsLabel,
     entry.dateConfirmed ? `confirmed ${entry.dateConfirmed}` : '',
   ].filter(Boolean);
   return parts.join(' · ');
@@ -223,6 +266,8 @@ export function formatProcedureSource(entry: FlightProcedureEntry): string {
 export type TrafficProcedureItem = {
   id: string;
   heading: string;
+  /** Optional manual section heading rendered visually separate above actionText. */
+  procedureTitle?: string;
   actionText: string;
   sourceLine: string;
 };
@@ -241,6 +286,8 @@ export type ResolvedTrafficContent = {
   loading: boolean;
   storageReadFailed: boolean;
   heading: string;
+  /** Optional manual section heading rendered visually separate above actionText so it never looks like a step. */
+  procedureTitle?: string;
   actionText: string;
   notRecordedFromManual: boolean;
   sourceLine: string;
@@ -392,7 +439,8 @@ export function resolveTrafficContent(params: {
         .filter((e) => e.situation === 'loss_of_comms' || e.situation === 'fly_away_lost_link')
         .map((e) => ({
           id: e.id,
-          heading: `${PROCEDURE_SITUATION_LABELS[e.situation]} (${e.operationType})`,
+          heading: `${PROCEDURE_SITUATION_LABELS[e.situation]} (${opType})`,
+          ...(e.heading ? { procedureTitle: e.heading } : {}),
           actionText: e.exactWording,
           sourceLine: `${activeProfile.profile.reoc} · ${formatProcedureSource(e)}`,
         }))
@@ -416,6 +464,7 @@ export function resolveTrafficContent(params: {
       loading: false,
       storageReadFailed: false,
       heading: `Crewed aircraft nearby (${opType})`,
+      ...(primary.heading ? { procedureTitle: primary.heading } : {}),
       actionText: primary.exactWording,
       notRecordedFromManual: false,
       sourceLine: `${activeProfile!.profile.reoc} · ${formatProcedureSource(primary)}`,
@@ -423,7 +472,8 @@ export function resolveTrafficContent(params: {
       demoBanner: null,
       extraCrewedProcedures: rest.map((entry) => ({
         id: entry.id,
-        heading: `Crewed aircraft nearby (${entry.operationType})`,
+        heading: `Crewed aircraft nearby (${opType})`,
+        ...(entry.heading ? { procedureTitle: entry.heading } : {}),
         actionText: entry.exactWording,
         sourceLine: `${activeProfile!.profile.reoc} · ${formatProcedureSource(entry)}`,
       })),
@@ -546,10 +596,14 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
       if (!v.ok) return v;
 
       // Any substantive change resets confirmation so confirming is always a separate, deliberate step
+      const existingOps = (existing.operationTypes ?? [existing.operationType]).join(',');
+      const nextOps = (v.value.operationTypes ?? [v.value.operationType]).join(',');
       const changedSubstantively =
         existing.exactWording !== v.value.exactWording ||
+        (existing.heading ?? '') !== (v.value.heading ?? '') ||
         existing.situation !== v.value.situation ||
         existing.operationType !== v.value.operationType ||
+        existingOps !== nextOps ||
         existing.document !== v.value.document ||
         existing.version !== v.value.version ||
         existing.page !== v.value.page;

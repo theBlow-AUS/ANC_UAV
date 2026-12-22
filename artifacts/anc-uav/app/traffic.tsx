@@ -96,6 +96,22 @@ export default function TrafficScreen() {
                 <Badge tone="warning">NOT RECORDED FROM YOUR MANUAL · CASA GENERAL RULE</Badge>
               ) : null}
 
+              {content.procedureTitle ? (
+                <Text
+                  style={{
+                    color: c.signal,
+                    fontSize: ui.fs(15),
+                    fontWeight: '800',
+                    borderBottomWidth: 1,
+                    borderBottomColor: 'rgba(255,255,255,0.22)',
+                    paddingBottom: 6,
+                  }}
+                  testID="traffic-procedure-title"
+                >
+                  {content.procedureTitle}
+                </Text>
+              ) : null}
+
               <Text
                 style={{
                   color: c.background,
@@ -132,7 +148,12 @@ export default function TrafficScreen() {
                 {showExtras
                   ? content.extraCrewedProcedures.map((extra) => (
                       <Panel key={extra.id} style={{ borderLeftColor: c.signal, borderLeftWidth: 6 }}>
-                        <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>{extra.heading}</Text>
+                        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800', textTransform: 'uppercase' }}>{extra.heading}</Text>
+                        {extra.procedureTitle ? (
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800', borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 4 }}>
+                            {extra.procedureTitle}
+                          </Text>
+                        ) : null}
                         <Text selectable style={{ color: c.foreground, fontSize: ui.fs(16), lineHeight: ui.fs(23), fontWeight: '600' }}>
                           {extra.actionText}
                         </Text>
@@ -275,6 +296,11 @@ export default function TrafficScreen() {
                       </Pressable>
                       {isOpen ? (
                         <Panel style={{ borderLeftColor: c.signal, borderLeftWidth: 6 }}>
+                          {item.procedureTitle ? (
+                            <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800', borderBottomWidth: 1, borderBottomColor: c.border, paddingBottom: 4 }}>
+                              {item.procedureTitle}
+                            </Text>
+                          ) : null}
                           <Text selectable style={{ color: c.foreground, fontSize: ui.fs(16), lineHeight: ui.fs(23), fontWeight: '600' }}>
                             {item.actionText}
                           </Text>

@@ -413,6 +413,25 @@ function detectVersionConflicts(index: ManualAnalysisIndex): string[] {
   return conflicts;
 }
 
+function makeAircraftContentId(
+  documentId: string,
+  pageNumber: number | null,
+  scope: OperationScope,
+  name: string,
+  distanceM: number | null,
+  wording: string,
+): string {
+  const input = `${documentId}|${pageNumber ?? 'text'}|${scope}|${name.trim().toLowerCase()}|${distanceM ?? 'none'}|${wording.trim().replace(/\s+/g, ' ')}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x01000193);
+  }
+  return `ac-${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`;
+}
+
 function buildStatusAndReason(
   method: ManualPageMethod,
   convertedFromImperial: boolean,
@@ -440,7 +459,7 @@ function buildStatusAndReason(
   }
   return {
     status: 'clear',
-    reason: 'Printed directly in target units in embedded manual text.',
+    reason: 'Found directly in the manual text.',
   };
 }
 
@@ -753,7 +772,7 @@ export function extractProfileCandidatesFromManual(
         );
         if (!alreadySeen || alreadySeen.distanceM !== distanceM) {
           bucket.aircraft.push({
-            id: nextId('aircraft'),
+            id: makeAircraftContentId(index.documentId, page.pageNumber, scope, parsedRow.name, distanceM, line),
             name: parsedRow.name,
             operationScope: scope,
             distanceM,
@@ -1074,7 +1093,7 @@ export function extractProfileCandidatesFromManual(
         );
 
         const nextCandidate: ExtractedAircraftCandidate = {
-          id: nextId('aircraft'),
+          id: makeAircraftContentId(index.documentId, passage.pageNumber, passage.operationScope, aircraftName, distanceM, text),
           name: aircraftName,
           operationScope: passage.operationScope,
           distanceM,
@@ -1105,7 +1124,7 @@ export function extractProfileCandidatesFromManual(
         }
       } else if (!alreadySeen) {
         bucket.aircraft.push({
-          id: nextId('aircraft'),
+          id: makeAircraftContentId(index.documentId, passage.pageNumber, passage.operationScope, aircraftName, null, text),
           name: aircraftName,
           operationScope: passage.operationScope,
           distanceM: null,

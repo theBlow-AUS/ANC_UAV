@@ -136,12 +136,13 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
   if (!Array.isArray(candidatesRaw) || candidatesRaw.length > 300) {
     throw new Error('The local manual index has an invalid candidate list.');
   }
+  const MAX_REAL_PAGE_NUMBER = 5000;
   const pages = pagesRaw.map((item) => {
     if (!isRecord(item)) throw new Error('A saved manual page is invalid.');
     const pageNumber = item.pageNumber;
     if (
       pageNumber !== null &&
-      (!Number.isInteger(pageNumber) || Number(pageNumber) < 1 || Number(pageNumber) > MAX_MANUAL_PAGES)
+      (!Number.isInteger(pageNumber) || Number(pageNumber) < 1 || Number(pageNumber) > MAX_REAL_PAGE_NUMBER)
     ) {
       throw new Error('A saved manual page number is invalid.');
     }
@@ -182,7 +183,7 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
     const pageNumber = item.pageNumber;
     if (
       pageNumber !== null &&
-      (!Number.isInteger(pageNumber) || Number(pageNumber) < 1 || Number(pageNumber) > MAX_MANUAL_PAGES)
+      (!Number.isInteger(pageNumber) || Number(pageNumber) < 1 || Number(pageNumber) > MAX_REAL_PAGE_NUMBER)
     ) {
       throw new Error('A saved manual candidate page number is invalid.');
     }
@@ -239,7 +240,7 @@ export function validateManualAnalysisIndex(value: unknown): ManualAnalysisIndex
         const page =
           v.pageNumber === null
             ? null
-            : Number.isInteger(v.pageNumber) && Number(v.pageNumber) >= 1 && Number(v.pageNumber) <= MAX_MANUAL_PAGES
+            : Number.isInteger(v.pageNumber) && Number(v.pageNumber) >= 1 && Number(v.pageNumber) <= MAX_REAL_PAGE_NUMBER
               ? Number(v.pageNumber)
               : null;
         chosenFields[k as 'maxHeightM' | 'peopleM' | 'verticalFt' | 'horizontalM'] = {

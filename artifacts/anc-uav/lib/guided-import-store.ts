@@ -1,14 +1,30 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import type { ExtractedManualPage } from '../data/types';
 import type { OperationType } from './flight-procedures';
 
 export const GUIDED_IMPORT_KEY = 'anc-uav.guided-import.v1';
+const INLINE_PAGES_CHAR_BUDGET = 250_000;
+const POSITIONAL_SUGGESTION_ID = /^sug-(?:proc|freq)-\d+$/;
 
 export type GuidedImportStep = 1 | 2 | 3 | 4 | 5 | 6;
 export type ManualOwnershipClass = 'own_operator' | 'other_operator' | 'template' | 'guidance';
 export type FigureDecisionMode = 'use' | 'edit' | 'blank';
 export type ReviewGroupKey = 'people' | 'contacts' | 'frequencies' | 'approvals' | 'requirements' | 'procedures';
+
+export type ConfirmedProcedureDecision = {
+  confirmed: boolean;
+  /** Kept for backwards compatibility with older saved progress. */
+  operationType?: OperationType;
+  /** Multi-operation assignment (VLOS, EVLOS, BVLOS). */
+  operationTypes?: OperationType[];
+  /** Optional user-edited wording (editing always resets confirmed to false). */
+  editedWording?: string;
+  /** Second deliberate confirmation required when mayBeIncomplete is true. */
+  incompleteChecked?: boolean;
+};
 
 export type GuidedImportProgress = {
   version: 1;
@@ -16,6 +32,11 @@ export type GuidedImportProgress = {
   documentId: string | null;
   fileName: string;
   mimeType: string;
+  /** Preserved across restarts so additional parts of >200-page PDFs can be read. */
+  localUri?: string | null;
+  fileSize?: number | null;
+  /** Native file URI when extractedPages are offloaded from AsyncStorage. */
+  pagesFileUri?: string | null;
   rightsConfirmed: boolean;
   rightsNote: string;
   /** Document set tracking for >200-page PDFs split into page ranges. */
@@ -46,7 +67,7 @@ export type GuidedImportProgress = {
   acceptedFrequencyIds: string[];
   acceptedApprovalIds: string[];
   acceptedRequirementIds: string[];
-  confirmedProcedures: Record<string, { confirmed: boolean; operationType: OperationType }>;
+  confirmedProcedures: Record<string, ConfirmedProcedureDecision>;
   /** Step 6 result */
   savedProfileVersionId: string | null;
   savedSummary: string[];
@@ -74,6 +95,9 @@ export function createInitialGuidedImportProgress(): GuidedImportProgress {
     documentId: null,
     fileName: '',
     mimeType: '',
+    localUri: null,
+    fileSize: null,
+    pagesFileUri: null,
     rightsConfirmed: false,
     rightsNote: 'Operator-supplied copy stored offline on this device.',
     documentSetId: null,
@@ -112,6 +136,25 @@ export function createInitialGuidedImportProgress(): GuidedImportProgress {
   };
 }
 
+/** True when the user has unsaved review choices on the current manual (A1). */
+export function hasUnsavedReviewDecisions(progress: GuidedImportProgress): boolean {
+  if (!progress.fileName && !progress.documentId) return false;
+  if (progress.step === 6 && progress.savedSummary.length > 0) return false;
+  const anyFigure = Object.values(progress.figureDecisions).some((d) => d !== undefined);
+  const anyProc = Object.values(progress.confirmedProcedures).some((d) => d.confirmed || Boolean(d.editedWording));
+  return Boolean(
+    progress.ownership !== null ||
+      anyFigure ||
+      progress.selectedAircraftIds.length > 0 ||
+      progress.acceptedPeopleIds.length > 0 ||
+      progress.acceptedContactIds.length > 0 ||
+      progress.acceptedFrequencyIds.length > 0 ||
+      progress.acceptedApprovalIds.length > 0 ||
+      progress.acceptedRequirementIds.length > 0 ||
+      anyProc,
+  );
+}
+
 /** Only "My operator's manual" may fill a profile, ReOC record, or flight procedure. */
 export function canFillOperatorStores(ownership: ManualOwnershipClass | null): boolean {
   return ownership === 'own_operator';
@@ -132,6 +175,23 @@ export function parseGuidedImportProgress(raw: string): { ok: true; progress: Gu
     return { ok: false, error: 'Saved import progress uses an unsupported format. Existing data was kept untouched.' };
   }
   const base = createInitialGuidedImportProgress();
+
+  // Drop legacy positional IDs (sug-proc-1, sug-freq-1) so old saved progress never attaches decisions to different wording (A1 + D10)
+  const rawAcceptedFreqs = Array.isArray(obj.acceptedFrequencyIds)
+    ? (obj.acceptedFrequencyIds as unknown[]).filter((id): id is string => typeof id === 'string' && !POSITIONAL_SUGGESTION_ID.test(id))
+    : [];
+
+  const rawConfirmedProcs =
+    obj.confirmedProcedures && typeof obj.confirmedProcedures === 'object' && !Array.isArray(obj.confirmedProcedures)
+      ? (obj.confirmedProcedures as Record<string, ConfirmedProcedureDecision>)
+      : {};
+  const cleanConfirmedProcs: Record<string, ConfirmedProcedureDecision> = {};
+  for (const [key, val] of Object.entries(rawConfirmedProcs)) {
+    if (POSITIONAL_SUGGESTION_ID.test(key)) continue;
+    if (!val || typeof val !== 'object') continue;
+    cleanConfirmedProcs[key] = val;
+  }
+
   return {
     ok: true,
     progress: {
@@ -143,6 +203,8 @@ export function parseGuidedImportProgress(raw: string): { ok: true; progress: Gu
       pageRangesAdded: Array.isArray(obj.pageRangesAdded)
         ? (obj.pageRangesAdded as GuidedImportProgress['pageRangesAdded'])
         : [],
+      acceptedFrequencyIds: rawAcceptedFreqs,
+      confirmedProcedures: cleanConfirmedProcs,
       figureDecisions: {
         ...base.figureDecisions,
         ...(obj.figureDecisions && typeof obj.figureDecisions === 'object'
@@ -151,6 +213,25 @@ export function parseGuidedImportProgress(raw: string): { ok: true; progress: Gu
       },
     },
   };
+}
+
+async function offloadPagesToNativeFile(documentId: string | null, pages: ExtractedManualPage[]): Promise<string | null> {
+  if (Platform.OS === 'web' || !FileSystem?.documentDirectory) return null;
+  const dir = `${FileSystem.documentDirectory}anc-uav/guided-import-pages/`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  const safeId = (documentId || 'current').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'current';
+  const uri = `${dir}${safeId}.json`;
+  await FileSystem.writeAsStringAsync(uri, JSON.stringify(pages), { encoding: FileSystem.EncodingType.UTF8 });
+  return uri;
+}
+
+async function loadPagesFromNativeFile(uri: string): Promise<ExtractedManualPage[] | null> {
+  if (Platform.OS === 'web' || !FileSystem?.getInfoAsync) return null;
+  const info = await FileSystem.getInfoAsync(uri);
+  if (!info.exists) return null;
+  const text = await FileSystem.readAsStringAsync(uri);
+  const parsed = JSON.parse(text);
+  return Array.isArray(parsed) ? (parsed as ExtractedManualPage[]) : null;
 }
 
 export function createGuidedImportStore(kv: KvLike = AsyncStorage) {
@@ -166,7 +247,7 @@ export function createGuidedImportStore(kv: KvLike = AsyncStorage) {
   async function load(): Promise<void> {
     try {
       const raw = await kv.getItem(GUIDED_IMPORT_KEY);
-      if (raw === null) {
+      if (raw === null || raw === '') {
         state = { progress: null, hydrated: true, readBlocked: false, storageError: null };
         emit();
         return;
@@ -177,7 +258,18 @@ export function createGuidedImportStore(kv: KvLike = AsyncStorage) {
         emit();
         return;
       }
-      state = { progress: parsed.progress, hydrated: true, readBlocked: false, storageError: null };
+      let progress = parsed.progress;
+      if (progress.extractedPages.length === 0 && progress.pagesFileUri) {
+        try {
+          const loadedPages = await loadPagesFromNativeFile(progress.pagesFileUri);
+          if (loadedPages) {
+            progress = { ...progress, extractedPages: loadedPages };
+          }
+        } catch {
+          // Leave extractedPages empty if sidecar file is unreadable; UI will inform user
+        }
+      }
+      state = { progress, hydrated: true, readBlocked: false, storageError: null };
       emit();
     } catch {
       state = {
@@ -199,23 +291,46 @@ export function createGuidedImportStore(kv: KvLike = AsyncStorage) {
     }
     try {
       if (next === null) {
+        const oldPagesUri = state.progress?.pagesFileUri;
         if (kv.removeItem) await kv.removeItem(GUIDED_IMPORT_KEY);
         else await kv.setItem(GUIDED_IMPORT_KEY, '');
+        if (oldPagesUri && Platform.OS !== 'web' && FileSystem?.deleteAsync) {
+          try {
+            await FileSystem.deleteAsync(oldPagesUri, { idempotent: true });
+          } catch {
+            // Non-fatal cleanup
+          }
+        }
         state = { progress: null, hydrated: true, readBlocked: false, storageError: null };
         emit();
         return { ok: true };
       }
       const payload: GuidedImportProgress = { ...next, updatedAt: new Date().toISOString() };
-      const serialized = JSON.stringify(payload);
+      let toPersist: GuidedImportProgress = payload;
+      const pagesChars = payload.extractedPages.reduce((sum, p) => sum + p.text.length, 0);
+
+      // Keep large extracted text out of AsyncStorage on native (A4)
+      if (pagesChars > INLINE_PAGES_CHAR_BUDGET && Platform.OS !== 'web' && FileSystem?.documentDirectory) {
+        const fileUri = await offloadPagesToNativeFile(payload.documentId, payload.extractedPages);
+        if (fileUri) {
+          payload.pagesFileUri = fileUri;
+          toPersist = { ...payload, extractedPages: [], pagesFileUri: fileUri };
+        }
+      }
+
+      const serialized = JSON.stringify(toPersist);
       if (serialized.length > 1_800_000) {
-        return { ok: false, error: 'Import session data exceeds the 1.8 MB local limit. Save your current progress or start a smaller range.' };
+        const error = 'Import session data exceeds the 1.8 MB local storage limit. Save your current progress or read a smaller page range.';
+        state = { ...state, storageError: error };
+        emit();
+        return { ok: false, error };
       }
       await kv.setItem(GUIDED_IMPORT_KEY, serialized);
       state = { progress: payload, hydrated: true, readBlocked: false, storageError: null };
       emit();
       return { ok: true };
     } catch {
-      const error = 'Could not save import progress on this device.';
+      const error = 'Could not save import progress on this device. Your latest choices may not survive a restart.';
       state = { ...state, storageError: error };
       emit();
       return { ok: false, error };
