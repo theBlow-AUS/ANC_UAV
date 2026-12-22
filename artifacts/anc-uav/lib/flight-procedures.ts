@@ -40,6 +40,8 @@ export type FlightProcedureEntry = {
   page: string;
   dateConfirmed: string;
   confirmed: boolean;
+  /** Set when carried over from an earlier profile version until re-confirmed. */
+  carriedFromVersion?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -85,6 +87,7 @@ export function validateProcedureInput(input: FlightProcedureInput): { ok: true;
   const version = input.version.trim();
   const page = input.page.trim();
   const dateConfirmed = input.dateConfirmed.trim();
+  const carriedFromVersion = typeof input.carriedFromVersion === 'string' ? input.carriedFromVersion.trim().slice(0, 40) : '';
 
   if (!profileId || !versionId) return { ok: false, error: 'Select a profile and version first.' };
   if (!isSituation(input.situation)) return { ok: false, error: 'Choose a valid situation.' };
@@ -104,8 +107,9 @@ export function validateProcedureInput(input: FlightProcedureInput): { ok: true;
       document: document.slice(0, 120),
       version: version.slice(0, 40),
       page: page.slice(0, 40),
-      dateConfirmed: (dateConfirmed || (input.confirmed ? new Date().toISOString().slice(0, 10) : '')).slice(0, 40),
+      dateConfirmed: input.confirmed ? (dateConfirmed || new Date().toISOString().slice(0, 10)).slice(0, 40) : '',
       confirmed: Boolean(input.confirmed),
+      ...(carriedFromVersion && !input.confirmed ? { carriedFromVersion } : {}),
     },
   };
 }
@@ -125,6 +129,10 @@ function sanitizeStoredEntry(raw: unknown): FlightProcedureEntry | null {
     return null;
   }
   const now = new Date().toISOString();
+  const carriedFromVersion =
+    typeof r.carriedFromVersion === 'string' && r.carriedFromVersion.trim()
+      ? r.carriedFromVersion.trim().slice(0, 40)
+      : undefined;
   return {
     id: r.id.trim(),
     profileId: r.profileId.trim(),
@@ -137,6 +145,7 @@ function sanitizeStoredEntry(raw: unknown): FlightProcedureEntry | null {
     page: typeof r.page === 'string' ? r.page.trim().slice(0, 40) : '',
     dateConfirmed: typeof r.dateConfirmed === 'string' ? r.dateConfirmed.trim().slice(0, 40) : '',
     confirmed: r.confirmed,
+    ...(carriedFromVersion ? { carriedFromVersion } : {}),
     createdAt: typeof r.createdAt === 'string' && r.createdAt ? r.createdAt : now,
     updatedAt: typeof r.updatedAt === 'string' && r.updatedAt ? r.updatedAt : now,
   };
@@ -211,24 +220,50 @@ export function formatProcedureSource(entry: FlightProcedureEntry): string {
   return parts.join(' · ');
 }
 
+export type TrafficProcedureItem = {
+  id: string;
+  heading: string;
+  actionText: string;
+  sourceLine: string;
+};
+
+export type TrafficScript = {
+  heading: string;
+  template: string;
+  sourceLabel: string;
+  isSample: boolean;
+  /** Script's own editable blank fields; empty for confirmed manual wording (never alter confirmed manual text). */
+  fields: ReadonlyArray<readonly [string, string]>;
+  build: (values: Record<string, string>) => string;
+};
+
 export type ResolvedTrafficContent = {
+  loading: boolean;
+  storageReadFailed: boolean;
   heading: string;
   actionText: string;
   notRecordedFromManual: boolean;
   sourceLine: string;
   secondaryLabel: string | null;
   demoBanner: string | null;
-  script: {
-    heading: string;
-    template: string;
-    sourceLabel: string;
-    isSample: boolean;
-  } | null;
+  extraCrewedProcedures: TrafficProcedureItem[];
+  otherProcedures: TrafficProcedureItem[];
+  script: TrafficScript | null;
   linkToCommsInstead: boolean;
 };
 
-const DEMO_TRAFFIC_SCRIPT_TEMPLATE =
-  'ALL STATIONS [LOCATION], UNMANNED AIRCRAFT [CALLSIGN], [HEIGHT] FEET AGL, MOVING CLEAR AND LANDING, [LOCATION].';
+const DEMO_SCRIPT_FIELDS: ReadonlyArray<readonly [string, string]> = [
+  ['LOCATION', 'Location'],
+  ['CALLSIGN', 'Your callsign'],
+  ['HEIGHT', 'Height (ft AGL)'],
+];
+
+function buildDemoTrafficScript(values: Record<string, string>): string {
+  const loc = values.LOCATION?.trim() || '[Location]';
+  const cs = values.CALLSIGN?.trim() || '[Your callsign]';
+  const ht = values.HEIGHT?.trim() || '[Height (ft AGL)]';
+  return `ALL STATIONS ${loc}, UNMANNED AIRCRAFT ${cs}, ${ht} FEET AGL, MOVING CLEAR AND LANDING, ${loc}.`;
+}
 
 /** Resolve Traffic screen wording strictly by active source — never mixes sources, never falls back silently. */
 export function resolveTrafficContent(params: {
@@ -236,17 +271,23 @@ export function resolveTrafficContent(params: {
   activeProfile: { profile: OperatingProfile; version: ProfileVersion } | null;
   entries: readonly FlightProcedureEntry[];
   operationType?: OperationType;
+  hydrated?: boolean;
+  readBlocked?: boolean;
 }): ResolvedTrafficContent {
-  const { source, activeProfile, entries } = params;
+  const { source, activeProfile, entries, hydrated = true, readBlocked = false } = params;
 
   if (source === 'recreational') {
     return {
+      loading: false,
+      storageReadFailed: false,
       heading: 'Crewed aircraft nearby',
       actionText: CASA_BASICS.crewedAircraftNearby,
       notRecordedFromManual: false,
       sourceLine: `CASA general rule · ${CASA_BASICS.label}`,
       secondaryLabel: CASA_BASICS.recreationalRadioNote,
       demoBanner: null,
+      extraCrewedProcedures: [],
+      otherProcedures: [],
       script: null,
       linkToCommsInstead: true,
     };
@@ -254,63 +295,147 @@ export function resolveTrafficContent(params: {
 
   if (source === 'demo') {
     const demoCrewed = DEMO_PROCEDURES.find((p) => p.title.toLowerCase().includes('crewed')) ?? DEMO_PROCEDURES[0];
+    const demoOthers: TrafficProcedureItem[] = DEMO_PROCEDURES.filter((p) => p !== demoCrewed).map((p, idx) => ({
+      id: `demo-other-${idx}`,
+      heading: p.title,
+      actionText: p.body,
+      sourceLine: `${DEMO_OPERATOR} · ${DEMO_BANNER_TEXT}`,
+    }));
     return {
+      loading: false,
+      storageReadFailed: false,
       heading: 'Crewed aircraft nearby',
       actionText: demoCrewed.body,
       notRecordedFromManual: false,
       sourceLine: `${DEMO_OPERATOR} · ${DEMO_BANNER_TEXT}`,
       secondaryLabel: null,
       demoBanner: DEMO_BANNER_TEXT,
+      extraCrewedProcedures: [],
+      otherProcedures: demoOthers,
       script: {
         heading: 'Traffic avoidance script',
-        template: DEMO_TRAFFIC_SCRIPT_TEMPLATE,
+        template: buildDemoTrafficScript({}),
         sourceLabel: `Sample wording, not from your manual · ${DEMO_BANNER_TEXT}`,
         isSample: true,
+        fields: DEMO_SCRIPT_FIELDS,
+        build: buildDemoTrafficScript,
       },
       linkToCommsInstead: false,
     };
   }
 
-  // My ReOC profile
+  // My ReOC profile — wait for saved procedures before deciding what is recorded
+  if (!hydrated) {
+    return {
+      loading: true,
+      storageReadFailed: false,
+      heading: 'Crewed aircraft nearby',
+      actionText: '',
+      notRecordedFromManual: false,
+      sourceLine: 'Loading saved procedures…',
+      secondaryLabel: null,
+      demoBanner: null,
+      extraCrewedProcedures: [],
+      otherProcedures: [],
+      script: null,
+      linkToCommsInstead: false,
+    };
+  }
+
+  const sampleTraffic = SAMPLE_RADIO_SCRIPTS.find((s) => s.id === 'air') ?? SAMPLE_RADIO_SCRIPTS[0];
+  const sampleTrafficFields: ReadonlyArray<readonly [string, string]> = sampleTraffic
+    ? sampleTraffic.fields.map(([k, label]) => [k, k === 'cs' ? 'Crewed aircraft callsign' : label] as const)
+    : [];
+  const buildSampleTraffic = (values: Record<string, string>) =>
+    sampleTraffic
+      ? sampleTraffic.build(
+          Object.fromEntries(sampleTrafficFields.map(([k, label]) => [k, values[k]?.trim() || `[${label}]`])),
+        )
+      : buildDemoTrafficScript(values);
+
+  const sampleScriptObj: TrafficScript = {
+    heading: 'Traffic avoidance script',
+    template: buildSampleTraffic({}),
+    sourceLabel: 'Sample wording, not from your manual',
+    isSample: true,
+    fields: sampleTrafficFields,
+    build: buildSampleTraffic,
+  };
+
+  // Storage failure must NEVER look like "Not recorded from your manual"
+  if (readBlocked) {
+    return {
+      loading: false,
+      storageReadFailed: true,
+      heading: 'Crewed aircraft nearby',
+      actionText: CASA_BASICS.crewedAircraftNearby,
+      notRecordedFromManual: false,
+      sourceLine: 'Saved procedures could not be read — showing CASA general rule',
+      secondaryLabel: 'CASA general rule',
+      demoBanner: null,
+      extraCrewedProcedures: [],
+      otherProcedures: [],
+      script: sampleScriptObj,
+      linkToCommsInstead: false,
+    };
+  }
+
   const opType = params.operationType ?? (activeProfile ? inferProfileOperationType(activeProfile.profile, activeProfile.version) : 'VLOS');
-  const confirmedCrewed = activeProfile
-    ? confirmedProceduresForVersion(entries, activeProfile.profile.id, activeProfile.version.id, opType, 'crewed_aircraft_nearby')[0] ?? null
-    : null;
+  const confirmedCrewedList = activeProfile
+    ? confirmedProceduresForVersion(entries, activeProfile.profile.id, activeProfile.version.id, opType, 'crewed_aircraft_nearby')
+    : [];
   const confirmedScript = activeProfile
     ? confirmedProceduresForVersion(entries, activeProfile.profile.id, activeProfile.version.id, opType, 'traffic_avoidance_script')[0] ?? null
     : null;
-  const sampleTraffic = SAMPLE_RADIO_SCRIPTS.find((s) => s.id === 'air') ?? SAMPLE_RADIO_SCRIPTS[0];
+  const confirmedOthers: TrafficProcedureItem[] = activeProfile
+    ? confirmedProceduresForVersion(entries, activeProfile.profile.id, activeProfile.version.id, opType)
+        .filter((e) => e.situation === 'loss_of_comms' || e.situation === 'fly_away_lost_link')
+        .map((e) => ({
+          id: e.id,
+          heading: `${PROCEDURE_SITUATION_LABELS[e.situation]} (${e.operationType})`,
+          actionText: e.exactWording,
+          sourceLine: `${activeProfile.profile.reoc} · ${formatProcedureSource(e)}`,
+        }))
+    : [];
 
-  const script = confirmedScript
+  // Never alter confirmed manual wording — no fill-in fields for confirmed manual scripts
+  const script: TrafficScript = confirmedScript
     ? {
         heading: 'Traffic avoidance script',
         template: confirmedScript.exactWording,
         sourceLabel: `Confirmed from manual · ${formatProcedureSource(confirmedScript)}`,
         isSample: false,
+        fields: [],
+        build: () => confirmedScript.exactWording,
       }
-    : {
-        heading: 'Traffic avoidance script',
-        template: sampleTraffic
-          ? sampleTraffic.build(Object.fromEntries(sampleTraffic.fields.map(([k, label]) => [k, `[${label}]`])))
-          : DEMO_TRAFFIC_SCRIPT_TEMPLATE,
-        sourceLabel: 'Sample wording, not from your manual',
-        isSample: true,
-      };
+    : sampleScriptObj;
 
-  if (confirmedCrewed) {
+  if (confirmedCrewedList.length > 0) {
+    const [primary, ...rest] = confirmedCrewedList;
     return {
+      loading: false,
+      storageReadFailed: false,
       heading: `Crewed aircraft nearby (${opType})`,
-      actionText: confirmedCrewed.exactWording,
+      actionText: primary.exactWording,
       notRecordedFromManual: false,
-      sourceLine: `${activeProfile!.profile.reoc} · ${formatProcedureSource(confirmedCrewed)}`,
+      sourceLine: `${activeProfile!.profile.reoc} · ${formatProcedureSource(primary)}`,
       secondaryLabel: null,
       demoBanner: null,
+      extraCrewedProcedures: rest.map((entry) => ({
+        id: entry.id,
+        heading: `Crewed aircraft nearby (${entry.operationType})`,
+        actionText: entry.exactWording,
+        sourceLine: `${activeProfile!.profile.reoc} · ${formatProcedureSource(entry)}`,
+      })),
+      otherProcedures: confirmedOthers,
       script,
       linkToCommsInstead: false,
     };
   }
 
   return {
+    loading: false,
+    storageReadFailed: false,
     heading: 'Crewed aircraft nearby',
     actionText: CASA_BASICS.crewedAircraftNearby,
     notRecordedFromManual: true,
@@ -319,6 +444,8 @@ export function resolveTrafficContent(params: {
       : 'No ReOC profile in use — showing CASA general rule',
     secondaryLabel: 'CASA general rule',
     demoBanner: null,
+    extraCrewedProcedures: [],
+    otherProcedures: confirmedOthers,
     script,
     linkToCommsInstead: false,
   };
@@ -410,14 +537,42 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
       const saved = await save([...state.entries, entry]);
       return saved.ok ? { ok: true, entry } : saved;
     },
-    async update(id: string, input: FlightProcedureInput): Promise<{ ok: true } | { ok: false; error: string }> {
+    async update(id: string, input: FlightProcedureInput): Promise<{ ok: true; resetToUnconfirmed: boolean } | { ok: false; error: string }> {
       await ready;
       if (state.readBlocked) return { ok: false, error: state.storageError ?? 'Procedures storage is blocked.' };
+      const existing = state.entries.find((e) => e.id === id);
+      if (!existing) return { ok: false, error: 'Procedure entry not found.' };
       const v = validateProcedureInput(input);
       if (!v.ok) return v;
+
+      // Any substantive change resets confirmation so confirming is always a separate, deliberate step
+      const changedSubstantively =
+        existing.exactWording !== v.value.exactWording ||
+        existing.situation !== v.value.situation ||
+        existing.operationType !== v.value.operationType ||
+        existing.document !== v.value.document ||
+        existing.version !== v.value.version ||
+        existing.page !== v.value.page;
+
+      const resetToUnconfirmed = changedSubstantively && (existing.confirmed || v.value.confirmed);
+      const nextConfirmed = changedSubstantively ? false : v.value.confirmed;
+      const nextDateConfirmed = nextConfirmed ? v.value.dateConfirmed || existing.dateConfirmed || new Date().toISOString().slice(0, 10) : '';
+
       const now = new Date().toISOString();
-      const next = state.entries.map((e) => (e.id === id ? { ...e, ...v.value, updatedAt: now } : e));
-      return save(next);
+      const next = state.entries.map((e) => {
+        if (e.id !== id) return e;
+        const updated: FlightProcedureEntry = {
+          ...e,
+          ...v.value,
+          confirmed: nextConfirmed,
+          dateConfirmed: nextDateConfirmed,
+          updatedAt: now,
+        };
+        if (nextConfirmed) delete updated.carriedFromVersion;
+        return updated;
+      });
+      const res = await save(next);
+      return res.ok ? { ok: true, resetToUnconfirmed } : res;
     },
     async setConfirmed(id: string, confirmed: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
       await ready;
@@ -428,16 +583,45 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
         return { ok: false, error: 'Add the source document title before confirming this procedure.' };
       }
       const now = new Date().toISOString();
-      const next = state.entries.map((e) =>
-        e.id === id
-          ? {
-              ...e,
-              confirmed,
-              dateConfirmed: confirmed ? e.dateConfirmed || now.slice(0, 10) : e.dateConfirmed,
-              updatedAt: now,
-            }
-          : e,
-      );
+      const next = state.entries.map((e) => {
+        if (e.id !== id) return e;
+        const updated: FlightProcedureEntry = {
+          ...e,
+          confirmed,
+          dateConfirmed: confirmed ? now.slice(0, 10) : '',
+          updatedAt: now,
+        };
+        if (confirmed) delete updated.carriedFromVersion;
+        return updated;
+      });
+      return save(next);
+    },
+    async move(id: string, direction: 'up' | 'down'): Promise<{ ok: true } | { ok: false; error: string }> {
+      await ready;
+      if (state.readBlocked) return { ok: false, error: state.storageError ?? 'Procedures storage is blocked.' };
+      const idx = state.entries.findIndex((e) => e.id === id);
+      if (idx < 0) return { ok: false, error: 'Procedure entry not found.' };
+      const entry = state.entries[idx];
+      // Find nearest sibling in the same profileVersion + situation + operationType so moving up/down is predictable
+      const sameGroupIndices: number[] = [];
+      state.entries.forEach((e, i) => {
+        if (
+          e.profileId === entry.profileId &&
+          e.versionId === entry.versionId &&
+          e.situation === entry.situation &&
+          e.operationType === entry.operationType
+        ) {
+          sameGroupIndices.push(i);
+        }
+      });
+      const posInGroup = sameGroupIndices.indexOf(idx);
+      const targetPos = direction === 'up' ? posInGroup - 1 : posInGroup + 1;
+      if (targetPos < 0 || targetPos >= sameGroupIndices.length) return { ok: true };
+      const swapIdx = sameGroupIndices[targetPos];
+      const next = [...state.entries];
+      const tmp = next[idx];
+      next[idx] = next[swapIdx];
+      next[swapIdx] = tmp;
       return save(next);
     },
     async remove(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -445,7 +629,12 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
       if (state.readBlocked) return { ok: false, error: state.storageError ?? 'Procedures storage is blocked.' };
       return save(state.entries.filter((e) => e.id !== id));
     },
-    async carryOver(selectedIds: readonly string[], newVersionId: string, newVersionLabel: string): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+    /**
+     * Carry selected procedures to a new profile version as UNCONFIRMED drafts.
+     * Keeps each entry's original document, document version, and page; clears dateConfirmed;
+     * records carriedFromVersion so the user must check against the current manual and confirm deliberately.
+     */
+    async carryOver(selectedIds: readonly string[], newVersionId: string, sourceVersionLabel: string): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
       await ready;
       if (state.readBlocked) return { ok: false, error: state.storageError ?? 'Procedures storage is blocked.' };
       const wanted = new Set(selectedIds);
@@ -455,12 +644,17 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
         return { ok: false, error: `Carrying over ${sourceEntries.length} procedures would exceed the ${MAX_FLIGHT_PROCEDURES}-entry limit.` };
       }
       const now = new Date().toISOString();
+      const fromLabel = sourceVersionLabel.trim() || 'previous';
       const copies: FlightProcedureEntry[] = sourceEntries.map((e, idx) => ({
         ...e,
         id: `proc-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
         versionId: newVersionId,
-        version: newVersionLabel || e.version,
-        dateConfirmed: now.slice(0, 10),
+        document: e.document,
+        version: e.version,
+        page: e.page,
+        confirmed: false,
+        dateConfirmed: '',
+        carriedFromVersion: fromLabel,
         createdAt: now,
         updatedAt: now,
       }));

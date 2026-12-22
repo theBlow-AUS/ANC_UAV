@@ -527,6 +527,22 @@ export function createAgencyFrequencyStore(storage: KV) {
     remove(id: string) {
       return commit((entries) => ({ ok: true, next: entries.filter((item) => item.id !== id) }));
     },
+    renameOperatorScope(oldName: string, newName: string) {
+      const target = oldName.trim().toLowerCase();
+      const nextScope = newName.trim().slice(0, 80);
+      if (!target || !nextScope || target === nextScope.toLowerCase()) {
+        return Promise.resolve({ ok: true as const });
+      }
+      const now = new Date().toISOString();
+      return commit((entries) => ({
+        ok: true,
+        next: entries.map((item) =>
+          item.operatorScope.trim().toLowerCase() === target
+            ? { ...item, operatorScope: nextScope, updatedAt: now }
+            : item,
+        ),
+      }));
+    },
     importEntries(incoming: AgencyFrequency[]) {
       if (!Array.isArray(incoming) || incoming.length === 0) {
         return Promise.resolve({ ok: true as const });

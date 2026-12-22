@@ -50,12 +50,11 @@ function MetricCell({
         }}
       >
         <Text
-          numberOfLines={2}
           style={{
             color: hot ? c.signal : c.mutedForeground,
             fontSize: ui.fs(14),
             fontWeight: '800',
-            lineHeight: ui.fs(17),
+            lineHeight: ui.fs(18),
           }}
         >
           {label}
@@ -135,8 +134,8 @@ export function ActiveProfile() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3, marginBottom: 6 }}>
           <MetricCell hot label={simple ? 'Max height above ground level (AGL)' : 'Max AGL'} value="120 m" widthPct={limitWidth} />
           <MetricCell hot label="From people" value="30 m" widthPct={limitWidth} />
-          <MetricCell label={simple ? 'Controlled airport (>250 g)' : 'Ctrl airport'} value="5.5 km" widthPct={limitWidth} />
-          <MetricCell label={simple ? 'Helicopter landing site (HLS)' : 'HLS'} value="1.4 km" widthPct={limitWidth} />
+          <MetricCell label="Keep out: controlled airport (over 250 g)" value="5.5 km" widthPct={limitWidth} />
+          <MetricCell label="Within 1.4 km of a helicopter site: watch for aircraft" value="1.4 km" widthPct={limitWidth} />
         </View>
         <View style={{ backgroundColor: c.card, borderLeftWidth: 6, borderLeftColor: c.ink, padding: 10, gap: 4 }}>
           {CASA_BASICS.rules.map((rule, idx) => (

@@ -79,7 +79,7 @@ export default function CommunicationsScreen() {
               <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>
                 Sector: {item.sector || 'Not stated'} · Assigned by: {item.assignedBy || 'Not stated'} · {item.enteredAt.slice(0, 10)}
               </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+              <View style={{ gap: 6, marginTop: 6 }}>
                 <ActionButton
                   label="Save as agency frequency"
                   icon="bookmark"

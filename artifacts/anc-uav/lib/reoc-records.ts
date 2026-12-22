@@ -85,6 +85,7 @@ const keyPersonSchema = z.object({
   documentDate: shortText,
   possiblyOutOfDate: z.boolean(),
   exactWording: longText,
+  enteredByUser: z.boolean().optional(),
 }).strict();
 
 const contactSchema = z.object({
@@ -99,6 +100,7 @@ const contactSchema = z.object({
   documentDate: shortText,
   possiblyOutOfDate: z.boolean(),
   exactWording: longText,
+  enteredByUser: z.boolean().optional(),
 }).strict();
 
 const approvalSchema = z.object({
@@ -119,6 +121,7 @@ const approvalSchema = z.object({
   sourceDocument: shortText,
   sourcePage: pageRef,
   exactWording: longText,
+  enteredByUser: z.boolean().optional(),
 }).strict();
 
 const requirementSchema = z.object({
@@ -133,6 +136,7 @@ const requirementSchema = z.object({
   sourcePage: pageRef,
   status: z.enum(REOC_OPERATION_STATUSES),
   precedenceNote: shortText.optional(),
+  enteredByUser: z.boolean().optional(),
 }).strict();
 
 const sourceDocSchema = z.object({
@@ -196,6 +200,46 @@ export type ReocRecordsDoc = z.infer<typeof reocRecordsDocSchema>;
 
 export function emptyReocRecordsDoc(): ReocRecordsDoc {
   return { version: REOC_RECORDS_SCHEMA_VERSION, revision: 0, records: [] };
+}
+
+export function createBlankReocRecord(linkedReocLabel: string, reocHolder = ''): ReocRecord {
+  const cleanLabel = linkedReocLabel.trim();
+  const now = new Date().toISOString();
+  return {
+    id: newReocId(),
+    linkedReocLabel: cleanLabel,
+    operatingAgency: cleanLabel,
+    reocHolder: reocHolder.trim() || cleanLabel,
+    identity: {
+      legalName: '',
+      tradingName: '',
+      arn: '',
+      abnOrAcn: '',
+      reocNumber: '',
+      reocRevision: '',
+      effectiveDate: '',
+      expiryDate: '',
+      address: '',
+      phone: '',
+      email: '',
+      sourceDocument: 'Entered by you',
+      sourcePage: null,
+    },
+    keyPeople: [],
+    contacts: [],
+    approvals: [],
+    requirements: [],
+    operationStatuses: {
+      VLOS: 'Not mentioned',
+      'EVLOS class 1': 'Not mentioned',
+      'EVLOS class 2': 'Not mentioned',
+      BVLOS: 'Not mentioned',
+      night: 'Not mentioned',
+    },
+    documents: [],
+    disagreements: [],
+    updatedAt: now,
+  };
 }
 
 export function newReocId() {

@@ -34,6 +34,7 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
   const { doc, readBlocked } = useProfiles();
   const [open, setOpen] = useState(initialOpen);
   const [pending, setPending] = useState<PendingSwitch | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const active = findVersion(doc, doc?.activeVersionId ?? null);
@@ -55,15 +56,22 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
   async function confirmPending() {
     if (!pending || busy) return;
     setBusy(true);
+    setSwitchError(null);
     try {
       if (pending.kind === 'source') {
         setUi({ operatingSource: pending.source, operatingSourceExplicit: true });
       } else {
-        await profileStore.select(pending.version.id);
+        const res = await profileStore.select(pending.version.id);
+        if (!res.ok) {
+          setSwitchError(res.error);
+          return;
+        }
         setUi({ operatingSource: 'reoc', operatingSourceExplicit: true });
       }
       setPending(null);
       setOpen(false);
+    } catch {
+      setSwitchError('Could not switch profile on this device. Your operating source was not changed.');
     } finally {
       setBusy(false);
     }
@@ -77,6 +85,7 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
         testID="aviate-source-bar"
         onPress={() => {
           setPending(null);
+          setSwitchError(null);
           setOpen(true);
         }}
         style={({ pressed }) => ({
@@ -139,6 +148,13 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
           </View>
 
           <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: Math.max(insets.bottom, 24), gap: 12, maxWidth: 820, width: '100%', alignSelf: 'center' }}>
+            {switchError ? (
+              <Panel style={{ borderLeftColor: c.destructive, borderLeftWidth: 8 }}>
+                <Text accessibilityRole="alert" testID="source-switch-error" style={{ color: c.destructive, fontSize: ui.fs(15), fontWeight: '800' }}>
+                  {switchError}
+                </Text>
+              </Panel>
+            ) : null}
             {pending ? (
               <Panel style={{ borderLeftColor: c.signal, borderLeftWidth: 8 }}>
                 <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(20), textTransform: 'uppercase' }}>
@@ -152,7 +168,7 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                     <ActionButton label={busy ? 'Switching…' : 'Confirm switch'} icon="check" disabled={busy} onPress={confirmPending} testID="source-confirm-switch" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <ActionButton secondary label="Cancel" onPress={() => setPending(null)} testID="source-cancel-switch" />
+                    <ActionButton secondary label="Cancel" onPress={() => { setPending(null); setSwitchError(null); }} testID="source-cancel-switch" />
                   </View>
                 </View>
               </Panel>
@@ -268,6 +284,25 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
             <Panel>
               <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '800' }}>LINKS</Text>
               <ActionButton
+                icon="upload"
+                label="Import operations manual"
+                testID="sheet-link-import-manual"
+                onPress={() => {
+                  setOpen(false);
+                  router.push('/import-manual');
+                }}
+              />
+              <ActionButton
+                secondary
+                icon="plus"
+                label="Set up my own"
+                testID="sheet-link-setup"
+                onPress={() => {
+                  setOpen(false);
+                  router.push('/setup-profile');
+                }}
+              />
+              <ActionButton
                 secondary
                 icon="file-text"
                 label="ReOC details"
@@ -279,7 +314,7 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                       ? { pathname: '/reoc-details', params: { demo: '1' } }
                       : active
                         ? { pathname: '/reoc-details', params: { reoc: active.profile.reoc } }
-                        : '/settings-profiles',
+                        : '/reoc-details',
                   );
                 }}
               />
@@ -291,15 +326,6 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                 onPress={() => {
                   setOpen(false);
                   router.push('/library');
-                }}
-              />
-              <ActionButton
-                icon="plus"
-                label="Set up my own"
-                testID="sheet-link-setup"
-                onPress={() => {
-                  setOpen(false);
-                  router.push({ pathname: '/settings-profiles', params: { createProfile: '1' } });
                 }}
               />
             </Panel>

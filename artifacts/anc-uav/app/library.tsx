@@ -175,8 +175,15 @@ export default function LibraryScreen() {
       <SectionHeading title="Import to this device" detail="Supported: schema-v1 JSON packs, PDF, Word (.docx), Markdown, and plain text. Legacy .doc is not supported." />
       <Panel>
         <ActionButton
+          label="Import operations manual"
+          icon="upload"
+          onPress={() => router.push('/import-manual')}
+          testID="library-import-operations-manual"
+        />
+        <ActionButton
           label={busy ? 'Importing…' : 'Choose a local file'}
           icon="folder-plus"
+          secondary
           onPress={importContent}
           disabled={busy}
           testID="import-local-content"

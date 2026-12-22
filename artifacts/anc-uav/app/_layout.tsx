@@ -32,6 +32,8 @@ function RootLayoutNav() {
       <Stack.Screen name="manual-analysis" />
       <Stack.Screen name="manual-search" />
       <Stack.Screen name="reoc-details" />
+      <Stack.Screen name="import-manual" />
+      <Stack.Screen name="setup-profile" />
       <Stack.Screen name="privacy" />
       <Stack.Screen name="quick-reference" />
       <Stack.Screen name="tool-notam" />

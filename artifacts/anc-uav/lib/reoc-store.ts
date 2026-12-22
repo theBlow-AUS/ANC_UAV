@@ -178,6 +178,18 @@ export function createReocStore(storage: KV) {
         record.updatedAt = new Date().toISOString();
         return { doc, recordId };
       }),
+    updateApproval: (recordId: string, updatedApproval: ReocRecord['approvals'][number]) =>
+      mutate((doc) => {
+        const record = doc.records.find((r) => r.id === recordId);
+        if (!record) return 'That ReOC record no longer exists.';
+        const idx = record.approvals.findIndex((a) => a.id === updatedApproval.id);
+        // Editing an approval always resets confirmation so confirming stays a separate, deliberate step
+        const safeApproval = { ...updatedApproval, confirmedByUser: false, needsReconfirmation: false };
+        if (idx >= 0) record.approvals[idx] = safeApproval;
+        else record.approvals.push(safeApproval);
+        record.updatedAt = new Date().toISOString();
+        return { doc, recordId };
+      }),
     relinkOperator: (oldLabel: string, newLabel: string) =>
       mutate((doc) => {
         const target = normaliseReocLabel(oldLabel);

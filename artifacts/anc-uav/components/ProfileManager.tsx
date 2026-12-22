@@ -11,12 +11,15 @@ import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { formatMetres } from '@/lib/aircraft';
 import { blankProfileDraft, findVersion, toDraft, type OperatingProfile, type ProfileDraft, type ProfileVersion, type SaveTarget } from '@/lib/operating-profiles';
+import { agencyFrequencyStore } from '@/lib/agency-frequencies';
 import { PROCEDURE_SITUATION_LABELS, flightProcedureStore, useFlightProcedures, type FlightProcedureEntry } from '@/lib/flight-procedures';
 import { profileStore, useProfiles, type ProfileResult } from '@/lib/profile-store';
+import { reocStore } from '@/lib/reoc-store';
 import { setUi } from '@/lib/ui-store';
 
-type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number; sourceVersionId?: string };
-type CarryOverState = { profileId: string; newVersionId: string; newVersionLabel: string; candidates: FlightProcedureEntry[]; selected: Record<string, boolean> } | null;
+type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number; sourceVersionId?: string; sourceVersionLabel?: string; originalReoc?: string };
+type CarryOverState = { profileId: string; newVersionId: string; newVersionLabel: string; sourceVersionLabel: string; candidates: FlightProcedureEntry[]; selected: Record<string, boolean> } | null;
+type RenameLinkPrompt = { oldName: string; newName: string } | null;
 type Confirm = { kind: 'version' | 'profile'; id: string } | null;
 
 /** Settings: operating profiles grouped by operator / ReOC. One open form at a time; list actions lock while editing or busy. */
@@ -36,6 +39,7 @@ export function ProfileManager({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [carryOver, setCarryOver] = useState<CarryOverState>(null);
+  const [renameLink, setRenameLink] = useState<RenameLinkPrompt>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -74,7 +78,7 @@ export function ProfileManager({
   };
   const startForm = (mode: FormMode, draft: ProfileDraft, target?: SaveTarget, versionCount = 1) => {
     setConfirm(null); setFailure(null); setNotice(null);
-    setEditing({ key: Date.now(), mode, draft, target, versionCount });
+    setEditing({ key: Date.now(), mode, draft, target, versionCount, originalReoc: mode === 'edit' ? draft.reoc : undefined });
   };
   const rev = doc?.revision ?? 0;
 
@@ -158,7 +162,7 @@ export function ProfileManager({
               onPress={() => {
                 const prev = p.versions[p.versions.length - 1];
                 setConfirm(null); setFailure(null); setNotice(null);
-                setEditing({ key: Date.now(), mode: 'version', draft: { ...toDraft(p, prev), label: '' }, target: { profileId: p.id, expectedRevision: rev }, versionCount: p.versions.length, sourceVersionId: prev?.id });
+                setEditing({ key: Date.now(), mode: 'version', draft: { ...toDraft(p, prev), label: '' }, target: { profileId: p.id, expectedRevision: rev }, versionCount: p.versions.length, sourceVersionId: prev?.id, sourceVersionLabel: prev?.label });
               }} />
             <ActionButton secondary icon="trash-2" label="Delete whole profile" disabled={locked} testID={`delete-profile-${p.id}`}
               onPress={() => setConfirm(confirm?.kind === 'profile' && confirm.id === p.id ? null : { kind: 'profile', id: p.id })} />
@@ -207,9 +211,19 @@ export function ProfileManager({
                 const prevEditing = editing;
                 setEditing(null);
                 setNotice(m);
+                const updatedDoc = profileStore.get().doc;
+                const updatedProfile = prevEditing.target?.profileId
+                  ? updatedDoc?.profiles.find((p) => p.id === prevEditing.target?.profileId)
+                  : undefined;
+                if (
+                  prevEditing.mode === 'edit' &&
+                  prevEditing.originalReoc &&
+                  updatedProfile &&
+                  updatedProfile.reoc.trim().toLowerCase() !== prevEditing.originalReoc.trim().toLowerCase()
+                ) {
+                  setRenameLink({ oldName: prevEditing.originalReoc.trim(), newName: updatedProfile.reoc.trim() });
+                }
                 if (prevEditing.mode === 'version' && prevEditing.target?.profileId && prevEditing.sourceVersionId) {
-                  const updatedDoc = profileStore.get().doc;
-                  const updatedProfile = updatedDoc?.profiles.find((p) => p.id === prevEditing.target?.profileId);
                   const newest = updatedProfile?.versions[updatedProfile.versions.length - 1];
                   const candidates = procedures.entries.filter(
                     (e) => e.profileId === prevEditing.target?.profileId && e.versionId === prevEditing.sourceVersionId,
@@ -219,12 +233,51 @@ export function ProfileManager({
                       profileId: prevEditing.target.profileId,
                       newVersionId: newest.id,
                       newVersionLabel: newest.label,
+                      sourceVersionLabel: prevEditing.sourceVersionLabel || 'previous',
                       candidates,
                       selected: Object.fromEntries(candidates.map((e) => [e.id, false])),
                     });
                   }
                 }
               }} onCancel={() => setEditing(null)} />
+          ) : renameLink ? (
+            <Panel>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }} testID="rename-operator-prompt">
+                Keep the link for {renameLink.newName}?
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>
+                You renamed the operator from "{renameLink.oldName}" to "{renameLink.newName}". Do you want to update the link to its ReOC record, standing frequencies, and contacts?
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    label="Keep links"
+                    testID="rename-operator-keep-links"
+                    onPress={async () => {
+                      const r1 = await reocStore.relinkOperator(renameLink.oldName, renameLink.newName);
+                      const r2 = await agencyFrequencyStore.renameOperatorScope(renameLink.oldName, renameLink.newName);
+                      setRenameLink(null);
+                      if (r1.ok && r2.ok) {
+                        setNotice(`Updated ReOC record, contacts, and frequencies to "${renameLink.newName}".`);
+                      } else {
+                        setFailure(!r1.ok ? r1.error : !r2.ok ? r2.error : 'Could not update links.');
+                      }
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    label="Leave under old name"
+                    testID="rename-operator-leave-old"
+                    onPress={() => {
+                      setNotice(`Left existing ReOC record and frequencies under "${renameLink.oldName}".`);
+                      setRenameLink(null);
+                    }}
+                  />
+                </View>
+              </View>
+            </Panel>
           ) : carryOver ? (
             <Panel>
               <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
@@ -256,9 +309,9 @@ export function ProfileManager({
                     label="Carry selected"
                     onPress={async () => {
                       const ids = Object.entries(carryOver.selected).filter(([, v]) => v).map(([k]) => k);
-                      const res = await flightProcedureStore.carryOver(ids, carryOver.newVersionId, carryOver.newVersionLabel);
+                      const res = await flightProcedureStore.carryOver(ids, carryOver.newVersionId, carryOver.sourceVersionLabel);
                       setCarryOver(null);
-                      if (res.ok) setNotice(`Carried ${res.count} procedure${res.count === 1 ? '' : 's'} to version ${carryOver.newVersionLabel}.`);
+                      if (res.ok) setNotice(`Carried ${res.count} procedure${res.count === 1 ? '' : 's'} as unconfirmed drafts to version ${carryOver.newVersionLabel}. Check each against your current manual before confirming.`);
                       else setFailure(res.error);
                     }}
                   />
@@ -270,7 +323,11 @@ export function ProfileManager({
             </Panel>
           ) : (
             <>
-              <ActionButton icon="plus" label="New profile" disabled={locked} testID="new-profile"
+              <ActionButton icon="upload" label="Import operations manual" disabled={busy} testID="profiles-import-manual"
+                onPress={() => router.push('/import-manual')} />
+              <ActionButton secondary icon="sliders" label="Set up step by step" disabled={locked} testID="profiles-setup-wizard"
+                onPress={() => router.push('/setup-profile')} />
+              <ActionButton secondary icon="plus" label="New profile" disabled={locked} testID="new-profile"
                 onPress={() => startForm('new', blankProfileDraft())} />
               <ActionButton secondary icon="radio" label="Agency frequencies" disabled={busy} testID="profiles-agency-frequencies"
                 onPress={() => router.push('/agency-frequencies')} />

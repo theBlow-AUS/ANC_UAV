@@ -57,9 +57,25 @@ export class ManualAnalysisCancelledError extends Error {
   }
 }
 
+export class ManualPageLimitError extends Error {
+  readonly totalPages: number;
+  readonly maxPages: number;
+  constructor(totalPages: number, maxPages: number) {
+    super(`This PDF has ${totalPages} pages, which exceeds the ${maxPages}-page single-pass limit. Choose page ranges (for example 1–${maxPages}) to read it in parts, or split the PDF into smaller files.`);
+    this.name = 'ManualPageLimitError';
+    this.totalPages = totalPages;
+    this.maxPages = maxPages;
+  }
+}
+
 export type ManualExtractionProgress = {
   completedPages: number;
   totalPages: number;
+};
+
+export type ManualPageRange = {
+  startPage: number;
+  endPage: number;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -261,6 +277,7 @@ export async function extractManualPages(
   },
   onProgress: (progress: ManualExtractionProgress) => void,
   shouldCancel: () => boolean,
+  pageRange?: ManualPageRange,
 ) {
   if (isLegacyDocFile(document.fileName, document.mimeType)) {
     throw new Error('Legacy .doc files are not supported. Save the manual as .docx or PDF before importing.');
@@ -317,23 +334,28 @@ export async function extractManualPages(
       if (!Number.isInteger(pageCount) || pageCount < 1) {
         throw new Error('This PDF contains no readable pages.');
       }
-      if (pageCount > MAX_MANUAL_PAGES) {
-        throw new Error(`This PDF has more than ${MAX_MANUAL_PAGES} pages. Split it into smaller files.`);
+      const startPage = pageRange ? Math.max(1, Math.min(pageCount, Math.floor(pageRange.startPage))) : 1;
+      const endPage = pageRange ? Math.max(startPage, Math.min(pageCount, Math.floor(pageRange.endPage))) : pageCount;
+      const selectedCount = endPage - startPage + 1;
+      if (selectedCount > MAX_MANUAL_PAGES) {
+        throw new ManualPageLimitError(pageCount, MAX_MANUAL_PAGES);
       }
       const pages: ExtractedManualPage[] = [];
       let characters = 0;
-      for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      let completed = 0;
+      for (let pageNumber = startPage; pageNumber <= endPage; pageNumber += 1) {
         if (shouldCancel()) throw new ManualAnalysisCancelledError();
         const page = await extractor.extractPdfPage(document.localUri, pageNumber);
         characters += page.text.length;
         if (characters > MAX_MANUAL_TEXT_CHARACTERS) {
-          throw new Error('Extracted text exceeds the 900,000-character local processing limit.');
+          throw new Error('Extracted text exceeds the 900,000-character local processing limit. Try a smaller page range.');
         }
         pages.push(page);
-        onProgress({ completedPages: pageNumber, totalPages: pageCount });
+        completed += 1;
+        onProgress({ completedPages: completed, totalPages: selectedCount });
       }
       if (shouldCancel()) throw new ManualAnalysisCancelledError();
-      return { extractionMethod: 'pdf' as const, pages };
+      return { extractionMethod: 'pdf' as const, pages, totalPdfPages: pageCount };
     } finally {
       try {
         await closePdf?.(document.localUri);

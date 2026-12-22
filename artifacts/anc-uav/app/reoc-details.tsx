@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform, Share, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, Share, Text, View } from 'react-native';
 import {
   ActionButton,
   Badge,
@@ -10,6 +10,8 @@ import {
   Panel,
   Screen,
   SectionHeading,
+  Seg,
+  TextField,
 } from '@/components/FieldKit';
 import { CallButton } from '@/components/CallButton';
 import { DEMO_BANNER_TEXT, DEMO_REOC_RECORD } from '@/data/demo-reoc';
@@ -18,11 +20,27 @@ import { cleanDialString, isEmergencyDialString } from '@/lib/ui-store';
 import {
   approvalExpiryStatus,
   computeOperationStatus,
+  createBlankReocRecord,
   exportReocRecords,
   findLinkedReocRecord,
+  newReocId,
   REOC_OPERATIONS,
+  type ReocApproval,
+  type ReocContact,
+  type ReocKeyPerson,
+  type ReocOperation,
+  type ReocRecord,
+  type ReocRequirement,
 } from '@/lib/reoc-records';
 import { reocStore, useReocRecords } from '@/lib/reoc-store';
+
+type DeletePending =
+  | { kind: 'record'; id: string; label: string }
+  | { kind: 'person'; id: string; label: string }
+  | { kind: 'contact'; id: string; label: string }
+  | { kind: 'approval'; id: string; label: string }
+  | { kind: 'requirement'; id: string; label: string }
+  | null;
 
 export default function ReocDetailsScreen() {
   const { reoc: rawReoc, demo: rawDemo } = useLocalSearchParams<{ reoc?: string; demo?: string }>();
@@ -31,11 +49,238 @@ export default function ReocDetailsScreen() {
   const colors = useColors();
   const { doc, hydrated, readBlocked, reconfirmationRequired, error } = useReocRecords();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [deletePending, setDeletePending] = useState<DeletePending>(null);
+
+  // Create record by hand
+  const [newOperatorName, setNewOperatorName] = useState(reocParam);
+  const [newHolderName, setNewHolderName] = useState('');
+
+  // Organisation edit
+  const [editingOrg, setEditingOrg] = useState(false);
+  const [orgAgency, setOrgAgency] = useState('');
+  const [orgHolder, setOrgHolder] = useState('');
+  const [orgReocNum, setOrgReocNum] = useState('');
+  const [orgArn, setOrgArn] = useState('');
+
+  // Person add/edit
+  const [editingPersonId, setEditingPersonId] = useState<string | 'new' | null>(null);
+  const [pPos, setPPos] = useState('');
+  const [pName, setPName] = useState('');
+  const [pArn, setPArn] = useState('');
+  const [pPhone, setPPhone] = useState('');
+
+  // Contact add/edit
+  const [editingContactId, setEditingContactId] = useState<string | 'new' | null>(null);
+  const [cRole, setCRole] = useState('');
+  const [cNum, setCNum] = useState('');
+  const [cWhen, setCWhen] = useState('');
+
+  // Approval add/edit (editing always resets confirmedByUser to false)
+  const [editingApprovalId, setEditingApprovalId] = useState<string | 'new' | null>(null);
+  const [aNum, setANum] = useState('');
+  const [aRev, setARev] = useState('');
+  const [aAllows, setAAllows] = useState<ReocOperation>('VLOS');
+  const [aHolder, setAHolder] = useState('');
+  const [aExpiry, setAExpiry] = useState('');
+
+  // Requirement add/edit
+  const [editingReqId, setEditingReqId] = useState<string | 'new' | null>(null);
+  const [rOp, setROp] = useState<ReocOperation>('VLOS');
+  const [rHeading, setRHeading] = useState('');
+  const [rWording, setRWording] = useState('');
 
   const record = isDemo
     ? DEMO_REOC_RECORD
     : findLinkedReocRecord(doc, reocParam) ??
       (reocParam ? null : doc?.records[0] ?? null);
+
+  async function saveUpdatedRecord(updated: ReocRecord, successMsg: string) {
+    setActionError(null);
+    setNotice(null);
+    const res = await reocStore.saveRecord({ ...updated, updatedAt: new Date().toISOString() });
+    if (!res.ok) setActionError(res.error);
+    else setNotice(successMsg);
+  }
+
+  async function handleCreateRecord() {
+    if (!newOperatorName.trim()) {
+      setActionError('Enter an operator name to create a ReOC record.');
+      return;
+    }
+    const created = createBlankReocRecord(newOperatorName.trim(), newHolderName.trim());
+    await saveUpdatedRecord(created, `Created ReOC record for ${created.linkedReocLabel}.`);
+  }
+
+  async function handleSaveOrg() {
+    if (!record || isDemo) return;
+    await saveUpdatedRecord(
+      {
+        ...record,
+        operatingAgency: orgAgency.trim(),
+        reocHolder: orgHolder.trim(),
+        identity: {
+          ...record.identity,
+          reocNumber: orgReocNum.trim(),
+          arn: orgArn.trim(),
+          sourceDocument: record.identity.sourceDocument || 'Entered by you',
+        },
+      },
+      'Updated organisation details.',
+    );
+    setEditingOrg(false);
+  }
+
+  async function handleSavePerson() {
+    if (!record || isDemo) return;
+    if (!pPos.trim() || !pName.trim()) {
+      setActionError('Enter both a role/position and a name.');
+      return;
+    }
+    const entry: ReocKeyPerson = {
+      id: editingPersonId === 'new' || !editingPersonId ? newReocId() : editingPersonId,
+      position: pPos.trim(),
+      name: pName.trim(),
+      arn: pArn.trim(),
+      dateApproved: '',
+      phone: pPhone.trim(),
+      email: '',
+      sourceDocument: 'Entered by you',
+      sourcePage: null,
+      documentDate: '',
+      possiblyOutOfDate: false,
+      exactWording: 'Entered by you',
+      enteredByUser: true,
+    };
+    const nextPeople =
+      editingPersonId === 'new'
+        ? [...record.keyPeople, entry]
+        : record.keyPeople.map((p) => (p.id === entry.id ? entry : p));
+    await saveUpdatedRecord({ ...record, keyPeople: nextPeople }, 'Saved key person (Entered by you).');
+    setEditingPersonId(null);
+  }
+
+  async function handleSaveContact() {
+    if (!record || isDemo) return;
+    if (!cRole.trim() || !cNum.trim()) {
+      setActionError('Enter both a contact name/role and a phone number.');
+      return;
+    }
+    if (isEmergencyDialString(cNum)) {
+      setActionError('Emergency number 000 cannot be saved in ANC UAV. Dial 000 directly on your phone.');
+      return;
+    }
+    if (!cleanDialString(cNum)) {
+      setActionError('Enter a valid phone number.');
+      return;
+    }
+    const entry: ReocContact = {
+      id: editingContactId === 'new' || !editingContactId ? newReocId() : editingContactId,
+      nameOrRole: cRole.trim(),
+      number: cNum.trim(),
+      whenToUse: cWhen.trim(),
+      hours: '',
+      isReportingContact: false,
+      sourceDocument: 'Entered by you',
+      sourcePage: null,
+      documentDate: '',
+      possiblyOutOfDate: false,
+      exactWording: 'Entered by you',
+      enteredByUser: true,
+    };
+    const nextContacts =
+      editingContactId === 'new'
+        ? [...record.contacts, entry]
+        : record.contacts.map((ct) => (ct.id === entry.id ? entry : ct));
+    await saveUpdatedRecord({ ...record, contacts: nextContacts }, 'Saved contact (Entered by you).');
+    setEditingContactId(null);
+  }
+
+  async function handleSaveApproval() {
+    if (!record || isDemo) return;
+    if (!aNum.trim()) {
+      setActionError('Enter an instrument number (for example CASA.EVLOS.001).');
+      return;
+    }
+    const existing = editingApprovalId && editingApprovalId !== 'new'
+      ? record.approvals.find((a) => a.id === editingApprovalId)
+      : undefined;
+    const updatedApproval: ReocApproval = {
+      id: existing ? existing.id : newReocId(),
+      instrumentNumber: aNum.trim(),
+      revision: aRev.trim(),
+      holder: aHolder.trim() || record.reocHolder || record.linkedReocLabel,
+      arn: existing?.arn ?? record.identity.arn,
+      allows: aAllows,
+      area: existing?.area ?? 'Australia',
+      startDate: existing?.startDate ?? '',
+      expiryDate: aExpiry.trim(),
+      conditions: existing?.conditions ?? [],
+      approvedAircraft: existing?.approvedAircraft ?? [],
+      // Editing an approval ALWAYS resets confirmation so confirming stays a separate step
+      confirmedByUser: false,
+      superseded: false,
+      needsReconfirmation: false,
+      sourceDocument: 'Entered by you',
+      sourcePage: null,
+      exactWording: existing?.exactWording || 'Entered by you',
+      enteredByUser: true,
+    };
+    setActionError(null);
+    setNotice(null);
+    const res = await reocStore.updateApproval(record.id, updatedApproval);
+    if (!res.ok) setActionError(res.error);
+    else setNotice('Saved approval as unconfirmed (Entered by you). Review it against your CASA instrument, then confirm separately.');
+    setEditingApprovalId(null);
+  }
+
+  async function handleSaveRequirement() {
+    if (!record || isDemo) return;
+    if (!rWording.trim()) {
+      setActionError('Enter the requirement wording.');
+      return;
+    }
+    const entry: ReocRequirement = {
+      id: editingReqId === 'new' || !editingReqId ? newReocId() : editingReqId,
+      operation: rOp,
+      condition: 'none',
+      group: 'Unsorted',
+      heading: rHeading.trim() || 'Manual entry',
+      exactWording: rWording.trim(),
+      figuresWithUnits: [],
+      sourceDocument: 'Entered by you',
+      sourcePage: null,
+      status: 'Procedures only',
+      enteredByUser: true,
+    };
+    const nextReqs =
+      editingReqId === 'new'
+        ? [...record.requirements, entry]
+        : record.requirements.map((r) => (r.id === entry.id ? entry : r));
+    await saveUpdatedRecord({ ...record, requirements: nextReqs }, 'Saved requirement (Entered by you).');
+    setEditingReqId(null);
+  }
+
+  async function confirmDelete() {
+    if (!deletePending || !record || isDemo) return;
+    const item = deletePending;
+    setDeletePending(null);
+    if (item.kind === 'record') {
+      const res = await reocStore.removeRecord(item.id);
+      if (!res.ok) setActionError(res.error);
+      else setNotice(`Deleted ReOC record "${item.label}". Operating profiles, agency frequencies, and flight procedures were not affected.`);
+      return;
+    }
+    if (item.kind === 'person') {
+      await saveUpdatedRecord({ ...record, keyPeople: record.keyPeople.filter((x) => x.id !== item.id) }, `Deleted key person "${item.label}".`);
+    } else if (item.kind === 'contact') {
+      await saveUpdatedRecord({ ...record, contacts: record.contacts.filter((x) => x.id !== item.id) }, `Deleted contact "${item.label}".`);
+    } else if (item.kind === 'approval') {
+      await saveUpdatedRecord({ ...record, approvals: record.approvals.filter((x) => x.id !== item.id) }, `Deleted approval "${item.label}".`);
+    } else if (item.kind === 'requirement') {
+      await saveUpdatedRecord({ ...record, requirements: record.requirements.filter((x) => x.id !== item.id) }, `Deleted requirement "${item.label}".`);
+    }
+  }
 
   async function handleExportReocRecords() {
     if (!doc || doc.records.length === 0) return;
@@ -107,10 +352,28 @@ export default function ReocDetailsScreen() {
           Earlier approval confirmations were reset during a safety update so each instrument revision is confirmed separately. Review each current revision below and confirm it against your original CASA instrument.
         </Callout>
       ) : null}
-      {actionError ? (
-        <Callout title="Action failed" tone="danger">
-          {actionError}
-        </Callout>
+      {actionError ? <Callout title="Action failed" tone="danger">{actionError}</Callout> : null}
+      {notice ? <Callout title="Updated" tone="good">{notice}</Callout> : null}
+
+      {deletePending ? (
+        <Panel>
+          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }} testID="reoc-delete-warning">
+            Delete {deletePending.kind === 'record' ? `ReOC record "${deletePending.label}"` : `${deletePending.kind} "${deletePending.label}"`}?
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontSize: 14 }}>
+            {deletePending.kind === 'record'
+              ? 'Affected: this ReOC record and all of its people, contacts, approvals, and requirements will be removed from this device. Not affected: your operating profiles, standing agency frequencies, and flight procedures remain unchanged.'
+              : 'Affected: this item will be removed from this ReOC record. Not affected: your operating profiles, other ReOC entries, agency frequencies, and flight procedures remain unchanged.'}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton label="Confirm delete" onPress={() => void confirmDelete()} testID="reoc-confirm-delete" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton secondary label="Keep" onPress={() => setDeletePending(null)} testID="reoc-cancel-delete" />
+            </View>
+          </View>
+        </Panel>
       ) : null}
 
       {!hydrated ? (
@@ -118,34 +381,81 @@ export default function ReocDetailsScreen() {
       ) : !record ? (
         <Panel>
           <Body>
-            {`No ReOC record is linked to ${reocParam ? `"${reocParam}"` : 'this operator'} yet. Profiles continue to work with or without a ReOC record. Import and analyze an operator manual or CASA instrument to build one offline.`}
+            {`No ReOC record is linked to ${reocParam ? `"${reocParam}"` : 'this operator'} yet. Profiles continue to work with or without a ReOC record. You can create one by hand below or import an operations manual.`}
           </Body>
+          {!isDemo && !readBlocked ? (
+            <View style={{ gap: 8, marginTop: 8 }}>
+              <TextField label="Operator / ReOC name" value={newOperatorName} onChangeText={setNewOperatorName} placeholder="e.g. Example Aviation Pty Ltd" testID="reoc-create-operator" />
+              <TextField label="ReOC holder (optional)" value={newHolderName} onChangeText={setNewHolderName} placeholder="Leave blank if same as operator" testID="reoc-create-holder" />
+              <ActionButton icon="plus" label="Create ReOC record by hand" onPress={() => void handleCreateRecord()} testID="reoc-create-button" />
+            </View>
+          ) : null}
         </Panel>
       ) : (
         <>
           <SectionHeading title="Organisation & holder" detail="Operating agency and ReOC holder are kept separate." />
           <Panel>
-            <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
-              Operating agency: {record.operatingAgency || 'Not stated'}
-            </Text>
-            <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
-              ReOC holder: {record.reocHolder || 'Not stated'}
-            </Text>
-            {record.identity.legalName ? <Body>{`Legal name: ${record.identity.legalName}`}</Body> : null}
-            {record.identity.tradingName ? <Body>{`Trading name: ${record.identity.tradingName}`}</Body> : null}
-            {record.identity.reocNumber ? <Body>{`ReOC number: ${record.identity.reocNumber}${record.identity.reocRevision ? ` · Rev ${record.identity.reocRevision}` : ''}`}</Body> : null}
-            {record.identity.arn ? <Body>{`ARN: ${record.identity.arn}`}</Body> : null}
-            {record.identity.abnOrAcn ? <Body>{`ABN / ACN: ${record.identity.abnOrAcn}`}</Body> : null}
-            {record.identity.effectiveDate ? <Body>{`Effective: ${record.identity.effectiveDate}`}</Body> : null}
-            {record.identity.expiryDate ? <Body>{`Expiry: ${record.identity.expiryDate}`}</Body> : null}
-            {record.identity.address ? <Body>{`Address: ${record.identity.address}`}</Body> : null}
-            {record.identity.email ? <Body>{`Email: ${record.identity.email}`}</Body> : null}
+            {editingOrg && !isDemo ? (
+              <View style={{ gap: 8 }}>
+                <TextField label="Operating agency" value={orgAgency} onChangeText={setOrgAgency} testID="reoc-edit-agency" />
+                <TextField label="ReOC holder" value={orgHolder} onChangeText={setOrgHolder} testID="reoc-edit-holder" />
+                <TextField label="ReOC number" value={orgReocNum} onChangeText={setOrgReocNum} testID="reoc-edit-number" />
+                <TextField label="ARN" value={orgArn} onChangeText={setOrgArn} testID="reoc-edit-arn" />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1 }}><ActionButton label="Save details" onPress={() => void handleSaveOrg()} testID="reoc-save-org" /></View>
+                  <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingOrg(false)} /></View>
+                </View>
+              </View>
+            ) : (
+              <>
+                <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                  Operating agency: {record.operatingAgency || 'Not stated'}
+                </Text>
+                <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                  ReOC holder: {record.reocHolder || 'Not stated'}
+                </Text>
+                {record.identity.legalName ? <Body>{`Legal name: ${record.identity.legalName}`}</Body> : null}
+                {record.identity.tradingName ? <Body>{`Trading name: ${record.identity.tradingName}`}</Body> : null}
+                {record.identity.reocNumber ? <Body>{`ReOC number: ${record.identity.reocNumber}${record.identity.reocRevision ? ` · Rev ${record.identity.reocRevision}` : ''}`}</Body> : null}
+                {record.identity.arn ? <Body>{`ARN: ${record.identity.arn}`}</Body> : null}
+                {record.identity.abnOrAcn ? <Body>{`ABN / ACN: ${record.identity.abnOrAcn}`}</Body> : null}
+                {record.identity.effectiveDate ? <Body>{`Effective: ${record.identity.effectiveDate}`}</Body> : null}
+                {record.identity.expiryDate ? <Body>{`Expiry: ${record.identity.expiryDate}`}</Body> : null}
+                {record.identity.address ? <Body>{`Address: ${record.identity.address}`}</Body> : null}
+                {record.identity.email ? <Body>{`Email: ${record.identity.email}`}</Body> : null}
+                {!isDemo && !readBlocked ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                    <View style={{ flex: 1 }}>
+                      <ActionButton
+                        secondary
+                        icon="edit-2"
+                        label="Edit details"
+                        testID="reoc-open-edit-org"
+                        onPress={() => {
+                          setOrgAgency(record.operatingAgency);
+                          setOrgHolder(record.reocHolder);
+                          setOrgReocNum(record.identity.reocNumber);
+                          setOrgArn(record.identity.arn);
+                          setEditingOrg(true);
+                        }}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <ActionButton
+                        secondary
+                        icon="trash-2"
+                        label="Delete record"
+                        testID="reoc-delete-record"
+                        onPress={() => setDeletePending({ kind: 'record', id: record.id, label: record.linkedReocLabel })}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+              </>
+            )}
           </Panel>
 
-          <SectionHeading
-            title="Operation statuses"
-            detail="OCTA is recorded as a condition, never as an operation type."
-          />
+          <SectionHeading title="Operation statuses" detail="OCTA is recorded as a condition, never as an operation type." />
           <Panel>
             {REOC_OPERATIONS.map((op) => {
               const liveStatus = computeOperationStatus({
@@ -170,20 +480,47 @@ export default function ReocDetailsScreen() {
             })}
           </Panel>
 
-          <SectionHeading title="CASA approvals & instruments" detail="Warns when expired or within 60 days of expiry." />
+          {/* CASA APPROVALS */}
+          <SectionHeading title="CASA approvals & instruments" detail="Editing an approval resets it to unconfirmed." />
+          {!isDemo && !readBlocked ? (
+            <ActionButton
+              secondary
+              icon="plus"
+              label="Add approval by hand"
+              testID="reoc-add-approval"
+              onPress={() => {
+                setANum(''); setARev(''); setAAllows('VLOS'); setAHolder(record.reocHolder); setAExpiry('');
+                setEditingApprovalId('new');
+              }}
+            />
+          ) : null}
+          {editingApprovalId && !isDemo ? (
+            <Panel>
+              <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                {editingApprovalId === 'new' ? 'Add approval (Entered by you)' : 'Edit approval (resets to unconfirmed)'}
+              </Text>
+              <TextField label="Instrument number" value={aNum} onChangeText={setANum} placeholder="e.g. CASA.EVLOS.001" testID="reoc-approval-num" />
+              <TextField label="Revision (optional)" value={aRev} onChangeText={setARev} placeholder="e.g. 2" />
+              <Seg label="Allows" value={aAllows} onChange={setAAllows} options={REOC_OPERATIONS.map((o) => [o, o] as const)} />
+              <TextField label="Holder" value={aHolder} onChangeText={setAHolder} />
+              <TextField label="Expiry date (e.g. 31 Dec 2027)" value={aExpiry} onChangeText={setAExpiry} testID="reoc-approval-expiry" />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><ActionButton label="Save approval" onPress={() => void handleSaveApproval()} testID="reoc-save-approval" /></View>
+                <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingApprovalId(null)} /></View>
+              </View>
+            </Panel>
+          ) : null}
           {record.approvals.length ? (
             record.approvals.map((approval) => {
               const expiry = approvalExpiryStatus(approval.expiryDate);
               return (
                 <Panel key={approval.id}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                    <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>
-                      {approval.instrumentNumber}
-                    </Text>
+                    <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>{approval.instrumentNumber}</Text>
                     <Badge>{approval.allows}</Badge>
+                    {approval.enteredByUser ? <Badge>Entered by you</Badge> : null}
                     {approval.revision ? <Badge>{`Revision ${approval.revision}`}</Badge> : null}
                     {approval.superseded ? <Badge tone="muted">SUPERSEDED</Badge> : null}
-                    {approval.needsReconfirmation ? <Badge tone="warning">RECONFIRM REQUIRED</Badge> : null}
                     {approval.confirmedByUser && !approval.superseded && (expiry.state === 'valid' || expiry.state === 'expiring-soon') ? (
                       <Badge tone="good">CONFIRMED ON FILE</Badge>
                     ) : expiry.state === 'unknown' ? (
@@ -192,113 +529,165 @@ export default function ReocDetailsScreen() {
                       <Badge tone="warning">UNCONFIRMED</Badge>
                     )}
                   </View>
-                  {expiry.state === 'expired' ? (
-                    <Callout title="Approval expired" tone="danger">{expiry.message}</Callout>
-                  ) : expiry.state === 'unknown' ? (
-                    <Callout title="Expiry not readable: check" tone="warning">{expiry.message}</Callout>
-                  ) : expiry.state === 'expiring-soon' ? (
-                    <Callout title="Approval expiring within 60 days" tone="warning">{expiry.message}</Callout>
-                  ) : (
-                    <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>{expiry.message}</Text>
-                  )}
                   <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-                    Holder: {approval.holder}{approval.arn ? ` · ARN ${approval.arn}` : ''}{approval.startDate ? ` · Starts ${approval.startDate}` : ''}
+                    Holder: {approval.holder}{approval.expiryDate ? ` · Expires ${approval.expiryDate}` : ''}
                   </Text>
-                  {approval.approvedAircraft.length ? (
-                    <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                      Approved aircraft: {approval.approvedAircraft.join('; ')}
-                    </Text>
-                  ) : null}
-                  {approval.conditions.slice(0, 8).map((cond, idx) => (
-                    <Text key={`${idx}-${cond}`} style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17 }}>
-                      • {cond}
-                    </Text>
-                  ))}
-                  <ActionButton
-                    label={approval.confirmedByUser ? 'Mark unconfirmed' : approval.superseded ? 'Superseded revision' : 'Confirm approval on file'}
-                    icon={approval.confirmedByUser ? 'slash' : 'check-circle'}
-                    secondary={approval.confirmedByUser}
-                    disabled={!approval.confirmedByUser && (approval.superseded || expiry.state === 'unknown' || expiry.state === 'expired')}
-                    onPress={() => {
-                      void (async () => {
-                        setActionError(null);
-                        const res = await reocStore.confirmApproval(record.id, approval.id, !approval.confirmedByUser);
-                        if (!res.ok) setActionError(res.error);
-                      })();
-                    }}
-                  />
-                  {approval.needsReconfirmation ? (
-                    <ActionButton
-                      label="Keep unconfirmed"
-                      icon="x-circle"
-                      secondary
-                      onPress={() => {
-                        void (async () => {
-                          setActionError(null);
-                          const res = await reocStore.confirmApproval(record.id, approval.id, false);
-                          if (!res.ok) setActionError(res.error);
-                        })();
-                      }}
-                    />
+                  {!isDemo && !readBlocked ? (
+                    <>
+                      <ActionButton
+                        label={approval.confirmedByUser ? 'Mark unconfirmed' : approval.superseded ? 'Superseded revision' : 'Confirm approval on file'}
+                        icon={approval.confirmedByUser ? 'slash' : 'check-circle'}
+                        secondary={approval.confirmedByUser}
+                        disabled={!approval.confirmedByUser && (approval.superseded || expiry.state === 'unknown' || expiry.state === 'expired')}
+                        onPress={() => {
+                          void (async () => {
+                            setActionError(null);
+                            const res = await reocStore.confirmApproval(record.id, approval.id, !approval.confirmedByUser);
+                            if (!res.ok) setActionError(res.error);
+                          })();
+                        }}
+                      />
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <View style={{ flex: 1 }}>
+                          <ActionButton
+                            secondary
+                            icon="edit-2"
+                            label="Edit"
+                            onPress={() => {
+                              setANum(approval.instrumentNumber);
+                              setARev(approval.revision);
+                              setAAllows(approval.allows);
+                              setAHolder(approval.holder);
+                              setAExpiry(approval.expiryDate);
+                              setEditingApprovalId(approval.id);
+                            }}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <ActionButton
+                            secondary
+                            icon="trash-2"
+                            label="Delete"
+                            onPress={() => setDeletePending({ kind: 'approval', id: approval.id, label: approval.instrumentNumber })}
+                          />
+                        </View>
+                      </View>
+                    </>
                   ) : null}
                 </Panel>
               );
             })
           ) : (
-            <Panel><Body>No CASA approval instrument has been imported for this ReOC yet.</Body></Panel>
+            <Panel><Body>No CASA approval instrument stored yet.</Body></Panel>
           )}
 
-          <SectionHeading title="Key people" detail="Document dates are preserved; superseded roles are flagged." />
+          {/* KEY PEOPLE */}
+          <SectionHeading title="Key people" detail="Entries typed by hand are labelled Entered by you." />
+          {!isDemo && !readBlocked ? (
+            <ActionButton
+              secondary
+              icon="plus"
+              label="Add key person"
+              testID="reoc-add-person"
+              onPress={() => { setPPos(''); setPName(''); setPArn(''); setPPhone(''); setEditingPersonId('new'); }}
+            />
+          ) : null}
+          {editingPersonId && !isDemo ? (
+            <Panel>
+              <TextField label="Position / role" value={pPos} onChangeText={setPPos} placeholder="e.g. Chief Remote Pilot" testID="reoc-person-pos" />
+              <TextField label="Name" value={pName} onChangeText={setPName} placeholder="e.g. Alex Example" testID="reoc-person-name" />
+              <TextField label="ARN (optional)" value={pArn} onChangeText={setPArn} />
+              <TextField label="Phone (optional)" value={pPhone} onChangeText={setPPhone} />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><ActionButton label="Save person" onPress={() => void handleSavePerson()} testID="reoc-save-person" /></View>
+                <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingPersonId(null)} /></View>
+              </View>
+            </Panel>
+          ) : null}
           {record.keyPeople.length ? (
             record.keyPeople.map((person) => (
               <Panel key={person.id}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800', flex: 1 }}>
                     {person.position}: {person.name}
                   </Text>
+                  {person.enteredByUser ? <Badge>Entered by you</Badge> : null}
                   {person.possiblyOutOfDate ? <Badge tone="warning">POSSIBLY OUT OF DATE</Badge> : null}
                 </View>
                 <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-                  {[
-                    person.arn ? `ARN ${person.arn}` : '',
-                    person.dateApproved ? `Approved ${person.dateApproved}` : '',
-                    person.documentDate ? `Doc date ${person.documentDate}` : '',
-                    person.sourcePage ? `p. ${person.sourcePage}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {[person.arn ? `ARN ${person.arn}` : '', person.phone, person.sourceDocument].filter(Boolean).join(' · ')}
                 </Text>
+                {!isDemo && !readBlocked ? (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable onPress={() => { setPPos(person.position); setPName(person.name); setPArn(person.arn); setPPhone(person.phone); setEditingPersonId(person.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
+                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                    </Pressable>
+                    <Pressable onPress={() => setDeletePending({ kind: 'person', id: person.id, label: `${person.position}: ${person.name}` })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
+                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
               </Panel>
             ))
           ) : (
             <Panel><Body>No key personnel records stored.</Body></Panel>
           )}
 
+          {/* CONTACTS */}
           <SectionHeading title="Operator contacts" detail="Operational calls only. 000 is never dialled from ANC UAV." />
+          {!isDemo && !readBlocked ? (
+            <ActionButton
+              secondary
+              icon="plus"
+              label="Add contact"
+              testID="reoc-add-contact"
+              onPress={() => { setCRole(''); setCNum(''); setCWhen(''); setEditingContactId('new'); }}
+            />
+          ) : null}
+          {editingContactId && !isDemo ? (
+            <Panel>
+              <TextField label="Name or role" value={cRole} onChangeText={setCRole} placeholder="e.g. Operations Desk" testID="reoc-contact-role" />
+              <TextField label="Phone number (000 blocked)" value={cNum} onChangeText={setCNum} keyboardType="phone-pad" testID="reoc-contact-num" />
+              <TextField label="When to use (optional)" value={cWhen} onChangeText={setCWhen} />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><ActionButton label="Save contact" onPress={() => void handleSaveContact()} testID="reoc-save-contact" /></View>
+                <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingContactId(null)} /></View>
+              </View>
+            </Panel>
+          ) : null}
           {record.contacts.length ? (
             record.contacts.map((contact) => {
               const dialable =
                 contact.number !== 'Number not found' &&
                 !isEmergencyDialString(contact.number) &&
                 cleanDialString(contact.number) !== null;
-              return dialable ? (
-                <CallButton
-                  key={contact.id}
-                  contact={{
-                    id: contact.id,
-                    name: `${contact.nameOrRole}${contact.isReportingContact ? ' (Reporting)' : ''}`,
-                    number: contact.number,
-                  }}
-                />
-              ) : (
+              return (
                 <Panel key={contact.id}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>{contact.nameOrRole}</Text>
-                    <Badge tone="warning">NUMBER NOT FOUND</Badge>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    {contact.enteredByUser ? <Badge>Entered by you</Badge> : null}
+                    {!dialable ? <Badge tone="warning">NUMBER NOT FOUND</Badge> : null}
                   </View>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
-                    {contact.sourceDocument}{contact.sourcePage ? ` · p. ${contact.sourcePage}` : ''}
-                  </Text>
+                  {dialable ? (
+                    <CallButton
+                      contact={{
+                        id: contact.id,
+                        name: `${contact.nameOrRole}${contact.isReportingContact ? ' (Reporting)' : ''}`,
+                        number: contact.number,
+                      }}
+                    />
+                  ) : (
+                    <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>{contact.nameOrRole}</Text>
+                  )}
+                  {!isDemo && !readBlocked ? (
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Pressable onPress={() => { setCRole(contact.nameOrRole); setCNum(contact.number); setCWhen(contact.whenToUse); setEditingContactId(contact.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
+                        <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                      </Pressable>
+                      <Pressable onPress={() => setDeletePending({ kind: 'contact', id: contact.id, label: contact.nameOrRole })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
+                        <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </Panel>
               );
             })
@@ -306,57 +695,58 @@ export default function ReocDetailsScreen() {
             <Panel><Body>No operator contacts stored for this ReOC.</Body></Panel>
           )}
 
-          <SectionHeading title="Requirements and procedures" detail="Accepted manual wording, grouped by operation and source page." />
+          {/* REQUIREMENTS */}
+          <SectionHeading title="Requirements and procedures" detail="Accepted manual wording or entries typed by you." />
+          {!isDemo && !readBlocked ? (
+            <ActionButton
+              secondary
+              icon="plus"
+              label="Add requirement"
+              testID="reoc-add-req"
+              onPress={() => { setROp('VLOS'); setRHeading(''); setRWording(''); setEditingReqId('new'); }}
+            />
+          ) : null}
+          {editingReqId && !isDemo ? (
+            <Panel>
+              <Seg label="Operation" value={rOp} onChange={setROp} options={REOC_OPERATIONS.map((o) => [o, o] as const)} />
+              <TextField label="Heading / section" value={rHeading} onChangeText={setRHeading} placeholder="e.g. Night visual observer" testID="reoc-req-heading" />
+              <TextField label="Wording" value={rWording} onChangeText={setRWording} multiline testID="reoc-req-wording" />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}><ActionButton label="Save requirement" onPress={() => void handleSaveRequirement()} testID="reoc-save-req" /></View>
+                <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingReqId(null)} /></View>
+              </View>
+            </Panel>
+          ) : null}
           {record.requirements.length ? (
-            [...REOC_OPERATIONS, 'Unsorted' as const].map((operation) => {
-              const requirements = record.requirements.filter((requirement) => requirement.operation === operation);
-              if (requirements.length === 0) return null;
-              return (
-                <View key={operation} style={{ gap: 8 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>{operation}</Text>
-                  {requirements.map((requirement) => (
-                    <Panel key={requirement.id}>
-                      <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
-                        {requirement.group} · {requirement.condition}
-                      </Text>
-                      {requirement.heading !== 'Unsorted' ? (
-                        <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>{requirement.heading}</Text>
-                      ) : null}
-                      <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 21 }}>
-                        {requirement.exactWording}
-                      </Text>
-                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
-                        {requirement.sourceDocument}{requirement.sourcePage ? ` · p. ${requirement.sourcePage}` : ''}
-                      </Text>
-                    </Panel>
-                  ))}
+            record.requirements.map((req) => (
+              <Panel key={req.id}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                    {req.operation} · {req.heading}
+                  </Text>
+                  {req.enteredByUser ? <Badge>Entered by you</Badge> : null}
                 </View>
-              );
-            })
+                <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 20 }}>
+                  {req.exactWording}
+                </Text>
+                <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                  {req.sourceDocument}{req.sourcePage ? ` · p. ${req.sourcePage}` : ''}
+                </Text>
+                {!isDemo && !readBlocked ? (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable onPress={() => { setROp(req.operation === 'Unsorted' ? 'VLOS' : req.operation); setRHeading(req.heading); setRWording(req.exactWording); setEditingReqId(req.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
+                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                    </Pressable>
+                    <Pressable onPress={() => setDeletePending({ kind: 'requirement', id: req.id, label: req.heading })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
+                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </Panel>
+            ))
           ) : (
             <Panel><Body>No reviewed manual requirements or procedures are stored.</Body></Panel>
           )}
-
-          {record.disagreements.length > 0 ? (
-            <>
-              <SectionHeading title="Document disagreements & precedence" detail="Conflicting passages are shown together, never merged." />
-              {record.disagreements.map((d) => (
-                <Callout key={d.id} title={d.topic} tone="warning">
-                  <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                    1. {d.firstStatement} ({d.firstSource})
-                  </Text>
-                  <Text style={{ color: colors.foreground, fontSize: 13 }}>
-                    2. {d.secondStatement} ({d.secondSource})
-                  </Text>
-                  {d.precedenceWording ? (
-                    <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '800' }}>
-                      Precedence: {d.precedenceWording}
-                    </Text>
-                  ) : null}
-                </Callout>
-              ))}
-            </>
-          ) : null}
 
           {isDemo ? (
             <Callout title={DEMO_BANNER_TEXT} tone="warning">

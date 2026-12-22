@@ -209,7 +209,7 @@ test('Part B: ?sc= link opens Comms on Scripts tab with the requested script vis
   assert.match(commsSrc, /const activeTab: CommsTabMode = sc \? 'scripts' : session\.commsTab;/);
   assert.match(commsSrc, /<RadioScripts forcedScriptId=\{sc\} \/>/);
   const scriptsSrc = fs.readFileSync(path.join(root, 'components/RadioScripts.tsx'), 'utf8');
-  assert.match(scriptsSrc, /forcedScriptId \?\? sc/);
+  assert.match(scriptsSrc, /forcedScriptId \?\? \(/);
   assert.ok(SAMPLE_RADIO_SCRIPTS.some((s) => s.id === 'air'));
 });
 

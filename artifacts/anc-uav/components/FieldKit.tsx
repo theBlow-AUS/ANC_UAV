@@ -225,9 +225,9 @@ export function ActionButton({ label, onPress, icon, secondary = false, disabled
   const fg = secondary ? c.secondaryForeground : c.onSignal;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled }} testID={testID} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => ({ minHeight: 56, backgroundColor: bg, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginBottom: 10, opacity: disabled ? 0.45 : pressed ? 0.7 : 1 })}>
+      style={({ pressed }) => ({ minHeight: 56, maxWidth: '100%', backgroundColor: bg, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10, marginBottom: 10, opacity: disabled ? 0.45 : pressed ? 0.7 : 1 })}>
       {icon ? <Feather name={icon} size={20} color={fg} /> : null}
-      <Text style={{ color: fg, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(22), textTransform: 'uppercase' }}>{label}</Text>
+      <Text style={{ color: fg, flexShrink: 1, textAlign: 'center', fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(22), textTransform: 'uppercase' }}>{label}</Text>
     </Pressable>
   );
 }
