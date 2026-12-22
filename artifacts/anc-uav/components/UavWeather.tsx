@@ -81,7 +81,8 @@ export function UavWeather() {
           { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }));
         ({ latitude, longitude, accuracy: fixAccuracy } = fix.coords);
       } else {
-        const granted = permission?.granted ? permission : await requestPermission();
+        const granted = permission?.granted ? permission :
+          permission?.status === 'denied' && !permission.canAskAgain ? permission : await requestPermission();
         if (!granted.granted) throw new Error('Location permission denied. Enable it in device Settings to request local weather.');
         const fix = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
         ({ latitude, longitude, accuracy: fixAccuracy } = fix.coords);
@@ -161,7 +162,7 @@ export function UavWeather() {
       <ActionButton label={busy ? 'Getting forecast…' : 'Use GPS for weather'} icon="cloud" onPress={() => void refresh()}
         disabled={!accepted || busy || !ready || unreadable} testID="weather-refresh" />
       {Platform.OS !== 'web' && permission?.status === 'denied' && !permission.canAskAgain ?
-        <ActionButton secondary label="Open device settings" onPress={() => { void Linking.openSettings().catch(() => setError('Open device Settings manually to allow location.')); }} /> : null}
+        <ActionButton secondary label="Open device settings" onPress={() => { void Linking.openSettings().catch(() => setError('Open device Settings manually to allow location.')); }} testID="weather-open-settings" /> : null}
       {error ? <Callout title="Weather notice" tone="danger"><Text accessibilityRole="alert" style={small}>{error}</Text></Callout> : null}
     </Panel>
     <Accordion title="Weather source & storage" icon="settings" testID="acc-weather-source" summary="Terms, licence, privacy and clearing saved data.">

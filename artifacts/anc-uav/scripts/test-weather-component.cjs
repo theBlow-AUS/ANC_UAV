@@ -24,6 +24,7 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
   let mounted = false;
   const values = new Map(Object.entries(storageValues));
   const storageCalls = [];
+  const settingsCalls = [];
   const storageFailures = new Map();
   const maybeFailStorage = (operation, key) => {
     const id = `${operation}:${key}`;
@@ -72,7 +73,7 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
     },
     'react-native': {
       AppState: state,
-      Linking: { openSettings: async () => {} },
+      Linking: { openSettings: async () => { settingsCalls.push(true); } },
       Platform: { OS: 'ios' },
       Pressable: 'Pressable',
       Text: 'Text',
@@ -137,7 +138,7 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
     mounted = false;
   };
   return {
-    render, unmount, state, values, storageCalls, locationCalls,
+    render, unmount, state, values, storageCalls, locationCalls, settingsCalls,
     failNextStorage(operation, key) {
       const id = `${operation}:${key}`;
       storageFailures.set(id, (storageFailures.get(id) ?? 0) + 1);
@@ -251,6 +252,47 @@ test('denied location permission sends no request and can recover after permissi
     assert.match(fetchCalls[0][0], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?/);
     assert.equal(new URL(fetchCalls[0][0]).searchParams.get('latitude'), '-33.946');
     assert.equal(new URL(fetchCalls[0][0]).searchParams.get('longitude'), '151.177');
+  } finally {
+    h.unmount();
+    global.fetch = originalFetch;
+  }
+});
+
+test('permanent denial opens device settings and waits for explicit refresh after recovery', async () => {
+  const originalFetch = global.fetch;
+  const fetchCalls = [];
+  global.fetch = async (url, options) => {
+    fetchCalls.push([url, options]);
+    return forecastResponse();
+  };
+  const h = harness({ permission: { granted: false, status: 'denied', canAskAgain: false } });
+  try {
+    await ready(h);
+    await consent(h);
+
+    const settingsButton = element(h.render(), 'weather-open-settings');
+    assert.ok(settingsButton);
+    settingsButton.props.onPress();
+    await flush();
+    assert.equal(h.settingsCalls.length, 1);
+
+    await startRefresh(h);
+    assert.equal(h.requestPermissionCalls, 0);
+    assert.equal(h.locationCalls.length, 0);
+    assert.equal(fetchCalls.length, 0);
+    assert.match(text(h.render()), /Location permission denied/);
+
+    h.state.change('background');
+    h.setPermission({ granted: true, status: 'granted', canAskAgain: true });
+    h.state.change('active');
+    await flush();
+    assert.equal(h.locationCalls.length, 0);
+    assert.equal(fetchCalls.length, 0);
+
+    await startRefresh(h);
+    assert.equal(h.locationCalls.length, 1);
+    assert.equal(fetchCalls.length, 1);
+    assert.match(fetchCalls[0][0], /^https:\/\/api\.open-meteo\.com\/v1\/forecast\?/);
   } finally {
     h.unmount();
     global.fetch = originalFetch;
