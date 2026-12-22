@@ -87,7 +87,8 @@ test('SPECI preserves COR, negative temperatures, source pressure units and unkn
   const block = result.blocks[0];
   assert.equal(block.title, 'SPECI · YZZY · observation');
   assert.match(block.lines.join(' '), /Special observation.*day 31, 23:59 UTC.*COR: corrected.*Calm.*0 m\/s.*800 m.*vertical visibility not available.*−02 °C.*−05 °C.*29.92 inHg/);
-  assert.deepEqual(block.unknown, ['R09/0600U', 'REBLSN', 'XYZ']);
+  assert.deepEqual(block.unknown, ['REBLSN', 'XYZ']);
+  assert.match(block.lines.join(' '), /Runway visual range for runway 09: 0600 m; rising.*Not prevailing visibility/);
   assert.ok(result.warnings.some(w => /uninterpreted/.test(w)));
   const remarks = result.blocks.find(b => b.title.includes('remarks'));
   assert.equal(remarks.source, 'RMK 1018 RF00.0/000.0');
@@ -117,6 +118,35 @@ test('NIL and missing groups never supply weather or infer missing values', () =
   assert.match(missing.lines.join(' '), /15 km\/h/);
   assert.doesNotMatch(missing.lines.join(' '), /0 ft|0 hPa|0 °C/);
   assert.match(explainMetBriefing('METAR YZZZ 100400Z').blocks[0].lines.join(' '), /No observation condition groups/);
+});
+test('runway, directional-metre and statute-mile visibility retain their units and scope', () => {
+  const result = explainMetBriefing(observations.visibilityGroups);
+  const block = result.blocks[0];
+  const text = block.lines.join(' ');
+  assert.match(text, /Reported prevailing horizontal visibility: 1 1\/2 statute miles \(source 1 1\/2SM\)/);
+  assert.match(text, /minimum horizontal visibility in the NW sector: 0800 m.*not prevailing visibility/);
+  assert.match(text, /runway 09: variable between less than 0600 m and 1000 m; rising.*source R09\/M0600V1000U/);
+  assert.match(text, /runway 27: greater than 6000 ft; with no trend stated.*source R27\/P6000FT/);
+  assert.equal(block.unknown.length, 0);
+});
+test('directional, variable and runway-location visibility remarks stay separate', () => {
+  const result = explainMetBriefing(observations.visibilityRemarks);
+  const block = result.blocks.find(b => b.title.includes('remarks'));
+  const text = block.lines.join(' ');
+  assert.match(text, /Directional visibility in the NE sector: 2 1\/2 statute miles/);
+  assert.match(text, /Variable prevailing visibility remark: 1\/2 to 2 statute miles/);
+  assert.match(text, /Localized visibility remark at RWY26L: 1 statute mile/);
+  assert.match(text, /not prevailing visibility/);
+  assert.deepEqual(block.unknown, ['RMK', 'TEST', 'ONLY']);
+  assert.equal(block.source, 'RMK VIS NE 2 1/2 VIS 1/2V2 VIS 1 RWY26L TEST ONLY');
+});
+test('missing and malformed visibility values remain unsupported, not decoded', () => {
+  const missing = explainMetBriefing(observations.visibilityMissing).blocks[0];
+  assert.deepEqual(missing.unknown, ['////', '////NW', 'R09////', 'R27////FT']);
+  assert.doesNotMatch(missing.lines.join(' '), /visibility|Runway visual range/i);
+  const malformed = explainMetBriefing(observations.visibilityMalformed).blocks[0];
+  assert.deepEqual(malformed.unknown, ['1/3SM', '12345NE', 'R37/0600U', 'R09/M0V1000U']);
+  assert.doesNotMatch(malformed.lines.join(' '), /statute mile|sector|Runway visual range/);
 });
 test('multiple observations and a TAF stay separate with same-line, multiline and absent terminators', () => {
   for (const separator of [' ', '\n', '\r\n']) {

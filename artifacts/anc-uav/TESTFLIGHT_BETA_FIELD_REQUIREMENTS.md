@@ -29,8 +29,8 @@ Validate the first native iPhone and iPad build with a small internal tester gro
 | Minimum iOS version | Confirm from the final Expo Launch build and required native modules; do not infer it from the browser preview. |
 | App icon | `artifacts/anc-uav/assets/images/icon.png`; confirm it uses the approved Waypoint Rotor identity and looks correct at native icon sizes. |
 | Publisher / seller | `Angus Bullough` (provided; confirm that it matches the Apple seller account). |
-| Privacy policy URL | Supplied repository: `https://github.com/theBlow-AUS/ANC_UAV`. Direct policy page: `https://github.com/theBlow-AUS/ANC_UAV/blob/main/Privacy/Privacy-Policy.md`. |
-| Support URL | Supplied repository: `https://github.com/theBlow-AUS/ANC_UAV`. Direct support page: `https://github.com/theBlow-AUS/ANC_UAV/blob/main/Support/ANC-UAV-Support-Guide.md`. Support email is `support@ignisse.app`. |
+| Privacy policy URL | Proposed repository page: `https://github.com/theBlow-AUS/ANC_UAV/blob/main/Privacy/Privacy-Policy.md`. Confirm public access, stability, and final wording before using it in the store record. |
+| Support URL | Proposed repository page: `https://github.com/theBlow-AUS/ANC_UAV/blob/main/Support/ANC-UAV-Support-Guide.md`. Confirm public access and stability before using it in the store record. Support email is `support@ignisse.app`. |
 | App category, subtitle, copyright, age rating | Choose and verify against the final listing; do not imply certification or emergency-service capability. |
 | Internal testers | Start with an internal TestFlight group. External testing and its review are out of scope for this beta. |
 
@@ -92,7 +92,7 @@ Before inviting testers, compare the final binary against `Privacy/Privacy-Polic
 - The optional OpenAIP key uses device-protected storage in a supported native build. It is not the same as the disabled general Provider Access vault.
 - The configured Face ID permission text now describes protection for the optional OpenAIP key, not generic “account entries.” Verify the native prompt in the archive.
 - Support email is `support@ignisse.app`. Do not include precise location, API keys, passwords, complete licensed manuals, raw operational contact lists, or sensitive incident details in feedback.
-- The public GitHub privacy and support pages now show the current documents and were verified on 18 December 2026. Recheck them before entering the URLs in the store record.
+- The supplied GitHub repository is public, but its direct policy and support pages currently show older 10 November 2026 copies. Publish the current local documents and verify those pages before using them as store links.
 
 ## 5. Field-test requirements
 
@@ -234,7 +234,7 @@ Do not invite TestFlight testers until every required gate is complete or explic
 
 - [x] Publisher supplied the stable iOS bundle identifier and first version; `au.replit.ancuav` is set in the current Replit app config.
 - [ ] Apple developer team confirms the bundle identifier is available, and the publisher name matches the seller account.
-- [x] Public privacy and support URLs are final and both pages have been checked.
+- [ ] Public privacy and support URLs open without authentication, are stable, and match the final app disclosures.
 - [ ] Face ID and location purpose strings accurately describe current behavior.
 - [ ] App icon, display name, orientations, and tablet support are checked in the native archive.
 - [x] Publisher confirmed rights for the exact internal-beta content and assets on 18 December 2026; retain supporting evidence with release records and do not bundle unapproved manuals.
@@ -244,7 +244,7 @@ Do not invite TestFlight testers until every required gate is complete or explic
 - [ ] Internal tester list and feedback handling are ready; external testing remains out of scope.
 - [ ] The publisher reviews the current App Store Connect, TestFlight, and Replit Expo Launch screens before authorizing an upload.
 
-**Remaining blockers:** Confirm that `au.replit.ancuav` is available to the Apple developer team and that Angus Bullough matches the seller account; complete physical-device acceptance for OCR, MapLibre, SecureStore, permissions, and offline behavior; finish the final binary's privacy and age-rating review; and prepare the internal tester list. The publisher confirmation records the rights decision but is not an independent legal audit. No Expo Launch session or TestFlight build is recorded.
+**Remaining blockers:** Confirm that `au.replit.ancuav` is available to the Apple developer team and that Angus Bullough matches the seller account; publish and verify stable, publicly accessible privacy and support pages; complete physical-device acceptance for OCR, MapLibre, SecureStore, permissions, and offline behavior; finish the final binary's privacy and age-rating review; and prepare the internal tester list. The publisher confirmation records the rights decision but is not an independent legal audit. No Expo Launch session or TestFlight build is recorded.
 
 ## 8. Replit build and internal TestFlight sequence
 

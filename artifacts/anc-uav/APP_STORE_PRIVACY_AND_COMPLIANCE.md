@@ -78,7 +78,7 @@ Snapshot files are ordinary app files, not protected vault credentials. They may
 
 Use [`TESTFLIGHT_BETA_FIELD_REQUIREMENTS.md`](TESTFLIGHT_BETA_FIELD_REQUIREMENTS.md) for the first internal beta's app notes, store fields, privacy reminders, and device/field acceptance checklist.
 
-The publisher name supplied for the beta is **Angus Bullough**; confirm it matches the Apple seller account. After the approved documentation update is published to GitHub, verify the direct policy/support pages show the current versions before using those URLs in the store record.
+The publisher name supplied for the beta is **Angus Bullough**; confirm it matches the Apple seller account. The supplied GitHub repository has direct policy/support pages, but the public copies currently lag behind the local documents (10 November 2026). Publish the approved current versions and verify public access before using those URLs in the store record.
 
 1. Verify redistribution rights for every included manual, quick reference, dataset, map layer, logo and frequency source, retaining applicable licences/public-domain releases and obtaining written permission where required. Independently review operational content; a data licence is not aviation approval.
 2. Review the App Store Review Guidelines and complete the App Privacy questionnaire using the final app binary and actual third-party SDK inventory.

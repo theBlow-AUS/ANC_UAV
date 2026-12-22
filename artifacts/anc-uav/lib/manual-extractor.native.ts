@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from 'expo';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import type { ExtractedManualPage } from '../data/types';
 
 type NativeManualExtractor = {
