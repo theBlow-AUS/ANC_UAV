@@ -2,10 +2,11 @@
 
 **UAV field reference · offline first**
 
-ANC UAV is an iOS-first field-reference app for RPAS/UAV operators. The first
-iteration is focused on NSW RFS-style operations, with a longer-term direction
-toward agency-neutral packs so operators can keep their own manuals, policies,
-and procedures on device.
+ANC UAV is an iOS-first field-reference app for RPAS/UAV operators. New installs
+start neutrally on Recreational mode (CASA basic rules summary), with an optional
+read-only Demo ReOC example ("Example Drone Services (demo)") and support for
+operators to configure their own ReOC profiles, standing agency frequencies, and
+locally imported manuals on device.
 
 > **Project status:** This is a prototype, not an approved aviation application,
 > certified charting or flight-planning system, source of flight clearance, or
@@ -23,17 +24,18 @@ The primary sections are:
 
 | Section | Purpose |
 | --- | --- |
-| **Aviate** | Operator-selected profile limits, aircraft distances, local UAV weather, and a traffic-call-script shortcut. |
-| **Navigate** | Navigation references and position tools. |
-| **Comms** | Radio scripts, incident/statewide frequency notes, and installed aerodrome or airspace references. |
+| **Aviate** | Source chooser (Recreational CASA basics, Demo ReOC, or My ReOC profile), active limits, aircraft distances, recorded frequencies, and local UAV weather. |
+| **Navigate** | General navigation and weather shorthand and position tools. |
+| **Comms** | Job-assigned frequencies, standing agency frequencies, sample radio scripts, and installed aerodrome or airspace references. |
 | **Map** | Map-based distance and bearing measurement, optional GPS, offline map layers, and OpenAIP overlays. |
-| **Tools** | On-device NOTAM and MET reading aids, unit conversion, coordinate calculations, and comparison tools. |
-| **Settings** | Operating profiles, aircraft distances, contacts, display options, content, and privacy information. |
+| **Tools** | On-device NOTAM and MET reading aids, unit conversion, coordinate calculations, aerodrome distance comparison, and user-entered wind check. |
+| **Settings** | Operating source chooser, ReOC profiles, standing agency frequencies, contacts, display options, content library, and privacy information. |
 
 Profiles hold operator-entered values and references to an operator or ReOC,
-manual version, and operation type such as VLOS, EVLOS, or BVLOS. They are
+manual version, and operation type such as VLOS, EVLOS, or BVLOS. New installs
+start on Recreational with no starter profile or preset aircraft. Profiles are
 user-managed records: the app does not validate an operator's authority or
-approve the figures. Starter values are not verified operational limits.
+approve the figures.
 
 ## Offline behavior and network requests
 

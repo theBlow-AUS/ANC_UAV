@@ -17,6 +17,7 @@ import { insideBounds } from '@/lib/navigation';
 import type { TileBounds, TileLayerId } from '@/lib/map-tiles';
 import { useOpenAip } from '@/context/OpenAipContext';
 import { OpenAipManager } from '@/components/OpenAipManager';
+import { DemoBanner } from '@/components/SourceChooser';
 
 export default function MapMeasureScreen() {
   const colors = useColors();
@@ -114,7 +115,8 @@ export default function MapMeasureScreen() {
       title="Map"
       subtitle="Local maps · GPS · tap-to-measure"
     >
-        <Callout title="Reference map — not an aviation chart">
+      <DemoBanner />
+      <Callout title="Reference map — not an aviation chart">
         OpenStreetMap, topographic and satellite layers contact their named public map hosts directly when online; downloads are saved locally. No map requests go through Replit. Preset region boundaries are approximate rectangles. OpenAIP airspace/frequency references are separate, partial and not for primary navigation or flight planning. Missing data never means clear.
       </Callout>
 

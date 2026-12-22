@@ -9,7 +9,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
-import { RFS_PACK } from '../data/rfs-pack';
+import { GENERAL_REFERENCE_PACK } from '../data/general-reference';
 import type {
   AgencyContentPack,
   AppData,
@@ -21,8 +21,8 @@ import type {
 const STORAGE_KEY = 'anc-uav.app-data.v1';
 
 const initialData: AppData = {
-  packs: [RFS_PACK],
-  activePackId: RFS_PACK.id,
+  packs: [GENERAL_REFERENCE_PACK],
+  activePackId: GENERAL_REFERENCE_PACK.id,
   localDocuments: [],
   incidentFrequencies: [],
   savedVaultProviders: [],
@@ -61,10 +61,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           const saved = JSON.parse(raw) as Partial<AppData>;
           const savedPacks = Array.isArray(saved.packs) ? saved.packs : [];
           const packs = [
-            RFS_PACK,
+            GENERAL_REFERENCE_PACK,
             ...savedPacks.filter(
               (pack): pack is AgencyContentPack =>
-                Boolean(pack?.id) && pack.id !== RFS_PACK.id && !pack.isBuiltIn,
+                Boolean(pack?.id) && pack.id !== GENERAL_REFERENCE_PACK.id && !pack.isBuiltIn,
             ),
           ];
           let hasLegacyText = false;
@@ -77,11 +77,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
                 return withoutLegacyText;
               })
             : [];
+          const nextActivePackId = packs.some((pack) => pack.id === saved.activePackId)
+            ? (saved.activePackId as string)
+            : GENERAL_REFERENCE_PACK.id;
+          const packMigrated = saved.activePackId !== nextActivePackId;
           const candidate: AppData = {
             packs,
-            activePackId: packs.some((pack) => pack.id === saved.activePackId)
-              ? (saved.activePackId as string)
-              : RFS_PACK.id,
+            activePackId: nextActivePackId,
             localDocuments,
             incidentFrequencies: Array.isArray(saved.incidentFrequencies)
               ? saved.incidentFrequencies
@@ -92,11 +94,11 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
           };
           dataRef.current = candidate;
           setData(candidate);
-          if (hasLegacyText) {
+          if (hasLegacyText || packMigrated) {
             try {
               await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(candidate));
             } catch {
-              if (mounted) {
+              if (mounted && hasLegacyText) {
                 setStorageError('Older imported text was removed from the app state but could not be cleared from saved preferences.');
               }
             }
@@ -236,7 +238,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   );
 
   const activePack =
-    data.packs.find((pack) => pack.id === data.activePackId) ?? RFS_PACK;
+    data.packs.find((pack) => pack.id === data.activePackId) ?? GENERAL_REFERENCE_PACK;
   const value = useMemo<AppDataContextValue>(
     () => ({
       ...data,

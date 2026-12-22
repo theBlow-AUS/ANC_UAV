@@ -20,7 +20,7 @@
 
 1. Open **Settings → Display** and choose your display mode, text size, preferred default distance unit, and **Solo** or **Multi-Crew** priority order.
 2. Open **Settings → Profiles → Manage** and make a profile for the operator/ReOC and manual that apply to your operation. Follow [Build profiles for your ReOC](#4-build-profiles-for-your-reoc) below.
-3. In Settings, review **Content & privacy** and the available quick reference, checklists and local documents. The content pack currently included is RFS-focused; its procedures and draft figures are not verified by ANC UAV.
+3. In Settings, review **Content & privacy**, the operating source chooser (**Recreational**, **Demo ReOC**, or **My ReOC profile**), standing **Agency frequencies**, and local documents. New installs start neutrally on **Recreational** (CASA basic rules summary) with no starter profile or preset aircraft.
 4. Use the tabs at the bottom of the screen:
 
 | Tab | What it is for |
@@ -102,7 +102,7 @@ Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you
 
 ### Create a first profile
 
-1. Go to **Settings → Profiles → Manage → New profile from starter**.
+1. Go to **Settings → Profiles → Manage → New profile** (starts blank; use **See example** if you want to view the read-only Demo ReOC figures first).
 2. Enter the **Operator / ReOC** label for the organisation whose manual governs the operation. You can select an existing operator label or enter a new one.
 3. Give the profile a meaningful **Profile name**, for example `Baseline RPAS` or `Survey operations`.
 4. Enter a unique **Version label** within this profile. Include a manual version or date if useful, for example `Manual 4.2 — 2026-11`.
@@ -113,7 +113,7 @@ Profiles put your own operator-manual figures on Aviate. ANC UAV stores what you
    - Distance from people — metres
    - Crewed-aircraft vertical separation — feet
    - Crewed-aircraft horizontal separation — metres
-8. Review the aircraft list. The starter values are **Mini — 500 m**, **M30T — 1,000 m**, and **Matrice 4/5T — 800 m**. These are unverified starting figures, not manufacturer limits or regulatory advice.
+8. Add your own aircraft and distances from your operations manual. New installs do not ship preset aircraft.
 9. Add, edit or remove aircraft using the **Aircraft distances (metres)** editor. You can save up to 24 aircraft in a version. For each one, enter the aircraft name and the distance from the home point stated by your manual, plus an optional source/version note. Confirm each change in the editor, then save the entire profile version.
 10. Select **Save version**. A newly created or duplicated version is **not** automatically active.
 11. Return to the saved version list and press **Use version** beside the exact version you intend to use. Confirm Aviate shows that operator, profile and version as **In use**.
@@ -129,7 +129,7 @@ If no version is selected, Aviate shows no profile limits. The app does not sile
 - **Edit** changes that saved version. If it is active, its saved changes appear on Aviate immediately. Add a new version instead when you need to preserve a historical version.
 - **Duplicate as new profile** starts another profile from a saved version. Check the operator/ReOC label carefully before saving so the new profile is not left under the wrong operator.
 - Changing an existing profile's operator/ReOC name or profile name applies to all its versions. If an existing profile belongs to another ReOC, create a separate profile instead of renaming it casually.
-- Delete and restore actions require confirmation. Deleting an active profile/version clears the selection. Restoring starter figures resets only that version and clears its manual/effective notes.
+- Delete actions require confirmation. Deleting an active profile/version clears the selection so Aviate shows "No profile in use. Choose one." with no limits. Standing agency frequencies can be managed from **Settings → Agency frequencies** or **Comms**, and are included in v2 profile backups (v1 backups remain importable).
 
 ### Back up or transfer profiles
 
@@ -177,7 +177,7 @@ Open **Tools** and expand the required section:
 - **Distance converter** — converts kilometres and nautical miles.
 - **Coordinate distance & bearing** — calculates straight-line distance and initial true bearing between two entered points, or a one-time GPS origin and a destination.
 - **Aerodrome distance comparison** — an unverified reference aid, not a radio-frequency or clearance decision.
-- **Wind & temperature comparison** — mockup figures, not aircraft-approved limits or a forecast.
+- **Wind check** — compares the aircraft wind limit you enter against the current wind you enter; not a go/no-go decision or forecast.
 
 Calculations do not show flight clearance, terrain/obstacle separation or safety suitability.
 

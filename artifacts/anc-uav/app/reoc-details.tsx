@@ -12,6 +12,7 @@ import {
   SectionHeading,
 } from '@/components/FieldKit';
 import { CallButton } from '@/components/CallButton';
+import { DEMO_BANNER_TEXT, DEMO_REOC_RECORD } from '@/data/demo-reoc';
 import { useColors } from '@/hooks/useColors';
 import { cleanDialString, isEmergencyDialString } from '@/lib/ui-store';
 import {
@@ -24,15 +25,17 @@ import {
 import { reocStore, useReocRecords } from '@/lib/reoc-store';
 
 export default function ReocDetailsScreen() {
-  const { reoc: rawReoc } = useLocalSearchParams<{ reoc?: string }>();
+  const { reoc: rawReoc, demo: rawDemo } = useLocalSearchParams<{ reoc?: string; demo?: string }>();
+  const isDemo = rawDemo === '1';
   const reocParam = typeof rawReoc === 'string' ? rawReoc : '';
   const colors = useColors();
   const { doc, hydrated, readBlocked, reconfirmationRequired, error } = useReocRecords();
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const record =
-    findLinkedReocRecord(doc, reocParam) ??
-    (reocParam ? null : doc?.records[0] ?? null);
+  const record = isDemo
+    ? DEMO_REOC_RECORD
+    : findLinkedReocRecord(doc, reocParam) ??
+      (reocParam ? null : doc?.records[0] ?? null);
 
   async function handleExportReocRecords() {
     if (!doc || doc.records.length === 0) return;
@@ -355,19 +358,27 @@ export default function ReocDetailsScreen() {
             </>
           ) : null}
 
-          <SectionHeading title="Export ReOC records" detail="Separate from ordinary profile backups." />
-          <Panel>
-            <Body>
-              Ordinary profile backups exclude personal names, phone numbers, and ARNs. Use this separate export only when you intend to back up ReOC records.
-            </Body>
-            <ActionButton
-              label="Export ReOC records (contains personal details)"
-              icon="share"
-              secondary
-              onPress={() => void handleExportReocRecords()}
-              testID="export-reoc-records"
-            />
-          </Panel>
+          {isDemo ? (
+            <Callout title={DEMO_BANNER_TEXT} tone="warning">
+              This is a read-only demo ReOC record for Example Drone Services (demo). It is never exported, backed up, or edited, and never shows a demo approval as on file.
+            </Callout>
+          ) : (
+            <>
+              <SectionHeading title="Export ReOC records" detail="Separate from ordinary profile backups." />
+              <Panel>
+                <Body>
+                  Ordinary profile backups exclude personal names, phone numbers, and ARNs. Use this separate export only when you intend to back up ReOC records.
+                </Body>
+                <ActionButton
+                  label="Export ReOC records (contains personal details)"
+                  icon="share"
+                  secondary
+                  onPress={() => void handleExportReocRecords()}
+                  testID="export-reoc-records"
+                />
+              </Panel>
+            </>
+          )}
         </>
       )}
     </Screen>

@@ -21,11 +21,11 @@ The user wants iOS first, on phones and tablets in portrait and landscape; Andro
 
 **How to apply:** Keep core data and tools on-device. Development preview tooling is separate from the product runtime; do not introduce a Replit backend dependency.
 
-The initial focus is RFS, but the product should become agency agnostic so other operators can import their own manuals, rules, and policies. AVCRM is a stretch goal and the lowest priority.
+The app starts neutrally with three user-chosen operating sources: **Recreational** (CASA basic rules summary, default for new installs), **Demo ReOC** (read-only invented example outside saved profiles, never exported or copied into a real profile), and **My ReOC profile** (user-entered manual limits and aircraft). Do not bundle agency-specific defaults, preset aircraft, or sample radio frequencies. AVCRM is a stretch goal and the lowest priority.
 
-**Why:** The user explicitly stated this roadmap and priority.
+**Why:** The user explicitly directed removing agency-specific defaults and preset aircraft in favour of a neutral start with Recreational, Demo ReOC, and user-entered operator profiles and agency frequencies.
 
-**How to apply:** Keep agency/jurisdiction content separate. Preserve issuer, source, version, and rights provenance rather than treating RFS defaults as universal.
+**How to apply:** Start new installs on Recreational with zero profiles and zero preset aircraft; start "New profile" blank; keep Demo ReOC strictly outside saved profile/ReOC stores; preserve existing user profiles and saved frequencies without pack filtering.
 
 The user no longer wants a dedicated QRG tab: “Ditch the qrg tab and go with this design instead.” The current requested navigation order is Aviate, Navigate, Comms, Map, Tools, Settings.
 
@@ -63,13 +63,13 @@ The user selected Open-Meteo's free non-commercial API for local UAV weather and
 
 **How to apply:** Weather may send a rounded requested position directly to Open-Meteo with consent, without a Replit relay. Do not extend use of the free endpoint to commercial operators under the app's broader agency-neutral roadmap.
 
-Aircraft distances must be user-configurable from their own operations manuals. The user specified Mini, M30T and combined Matrice 4/5T defaults, with 800 m for Matrice 4/5T, and aircraft-row caps of four on phones and six on tablets. General reference figures and aircraft distances must be saved together in custom operating profiles, including VLOS/EVLOS/BVLOS labels, with multiple versions depending on the covering ReOC.
+Aircraft distances must be user-configurable from their own operations manuals, with aircraft-row caps of four on phones and six on tablets. General reference figures and aircraft distances are saved together in custom operating profiles, including VLOS/EVLOS/BVLOS labels, with multiple versions depending on the covering ReOC. Standing agency frequencies are stored separately in `anc-uav.agency-frequencies.v1` and shown alongside job-assigned frequencies regardless of active content pack.
 
-**Why:** The user supplied these product requirements; the 800 m figure is their requested default, not independently verified manufacturer or regulatory guidance.
+**Why:** New installs must not ship preset aircraft or sample limits into real profiles, while existing installs must keep every saved profile, aircraft distance, and frequency.
 
-**How to apply:** Do not treat a default, operation-type label, ReOC label or a user-entered manual reference as operational approval. Preserve independent ReOC/manual settings, operator editing and device-size row limits when changing this feature.
+**How to apply:** Do not prefill real profiles with preset aircraft or restore-default figures. Keep standing agency frequencies in their own store, show job-assigned frequencies above standing ones, and never filter saved frequencies by content pack.
 
-Account ownership is not permission for a third-party app to automate or redistribute provider data. Credential storage is device-only; provider download adapters remain gated on reviewed authorization and terms. Imported policies and mockup QRG material do not become approved operational content merely by import.
+Account ownership is not permission for a third-party app to automate or redistribute provider data. Credential storage is device-only; provider download adapters remain gated on reviewed authorization and terms. Imported policies and general reference shorthand do not become approved operational content merely by import.
 
 **Why:** No provider/agency data agreement or operational content approval has been established for the product.
 

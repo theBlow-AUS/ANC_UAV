@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, DISPLAY, Grid, Panel, Screen, Seg, TextField } from '@/components/FieldKit';
@@ -6,6 +6,7 @@ import { Accordion } from '@/components/Accordion';
 import { ProfileManager } from '@/components/ProfileManager';
 import { CallButton } from '@/components/CallButton';
 import { PriorityRail } from '@/components/PriorityRail';
+import { SourceChooser } from '@/components/SourceChooser';
 import { useAppData } from '@/context/AppDataContext';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
@@ -18,6 +19,8 @@ import { useReocRecords } from '@/lib/reoc-store';
 export default function SettingsScreen() {
   const c = useColors();
   const ui = useUi();
+  const { createProfile } = useLocalSearchParams<{ createProfile?: string }>();
+  const startNewProfile = createProfile === '1';
   const { activePack, packs, localDocuments, incidentFrequencies, storageError } = useAppData();
   const profilesState = useProfiles();
   const reocState = useReocRecords();
@@ -73,8 +76,9 @@ export default function SettingsScreen() {
         <ActionButton icon="plus" label="Add contact" onPress={add} disabled={!canAdd} testID="add-contact" />
       </Panel>
       </Accordion>
-      <Accordion title="Profiles" icon="user" testID="acc-profiles" summary="Saved aircraft and crew profiles.">
-        <ProfileManager />
+      <Accordion title="Profiles & operating source" icon="user" testID="acc-profiles" defaultOpen={startNewProfile} summary="Choose Recreational, Demo ReOC, or your own ReOC profile.">
+        <SourceChooser showDemoVisibilityToggle />
+        <ProfileManager startNewTrigger={startNewProfile} />
       </Accordion>
     </View>
   );

@@ -22,7 +22,8 @@
     "test:weather-component": "node --test scripts/test-weather-component.cjs",
     "test:tools": "node --test scripts/test-tools.cjs",
     "test:manual-analysis": "node --test scripts/test-manual-analysis.cjs",
-    "test:manual-profile": "node --test scripts/test-manual-profile.cjs"
+    "test:manual-profile": "node --test scripts/test-manual-profile.cjs",
+    "test:phase2": "node --test scripts/test-phase2.cjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

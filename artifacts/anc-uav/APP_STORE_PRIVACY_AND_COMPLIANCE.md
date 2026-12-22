@@ -6,7 +6,7 @@ This document describes the current iOS-first prototype. It is not a certificati
 
 ### Product direction
 
-ANC UAV is an offline-first RPAS field-reference app. The initial content pack is NSW RFS-focused. The app architecture allows later operator-specific and agency-neutral content packs, with each pack retaining its issuer, jurisdiction, version, source references, and rights statement.
+ANC UAV is an offline-first RPAS field-reference app. New installs start neutrally on Recreational mode (CASA basic rules summary), with an optional read-only Demo ReOC example and support for operator-specific ReOC profiles, standing agency frequencies, and locally imported content packs. Each pack retains its issuer, jurisdiction, version, source references, and rights statement.
 
 The initial target is iPhone and iPad, in portrait and landscape. Android is a later target.
 
@@ -18,7 +18,7 @@ The initial target is iPhone and iPad, in portrait and landscape. Android is a l
 | Pasted NOTAM text | User-requested, limited plain-language reading aid in Tools | Temporary device memory; retained when its accordion is closed, not saved, uploaded, or sent to an AI/model or provider |
 | Pasted MET briefing / TAF | Local, limited decoding in Tools | Temporary app memory only; retained when collapsed, never uploaded or persisted, including any names in the supplied text |
 | Requested weather location and forecast | Opt-in non-commercial UAV weather reference on Aviate | Rounded 0.001° coordinates sent directly to Open-Meteo; last successful response, rounded point and consent in ordinary local preferences; provider sees IP and requested location; no Replit relay |
-| Coordinates, incident frequency notes, selected content pack | Local measurements and operator-entered references | App-local device storage; not sent to a server |
+| Coordinates, job-assigned frequencies, standing agency frequencies, selected content pack | Local measurements and operator-entered frequency references | App-local device storage (`anc-uav.app-data.v1` and `anc-uav.agency-frequencies.v1`); never called verified and not sent to a server |
 | Saved operational phone contacts | User-entered contact names and numbers for operational use | App-local preferences; calling is optional and initiated by the user; ANC UAV has no emergency-call feature and blocks 000 |
 | ReOC/operator labels, operating profile versions, reference limits and aircraft distances | Operator-configured offline reference sets | Ordinary app-local preferences, not the credential vault; not uploaded; may be included in operating-system backups |
 | Imported PDF, Markdown, text, or JSON pack | Offline reference material | Copied to app-local device storage; not uploaded |
@@ -62,9 +62,9 @@ Snapshot files are ordinary app files, not protected vault credentials. They may
 
 ### Aviation data and operational limitations
 
-- The Quick Reference supporting screen transcribes a user-supplied mockup and is visibly marked unverified; it is not a dedicated tab.
-- The supplied January 2025 SOP PDF is not bundled. Its filename/internal revision difference must be resolved against a controlled copy.
-- The NSW 132.55 MHz FCTAF value is a scope-limited reference and requires current operational confirmation. Incident assignments are operator-entered and never inferred by GPS.
+- The Quick Reference supporting screen holds general navigation and weather shorthand plus sample radio wording labelled "Sample wording, not from your manual"; it is not an approved operational card or dedicated tab.
+- Standing agency frequencies and job-assigned frequencies are operator-entered, stored exactly as typed, never called verified, and never inferred from GPS.
+- Demo ReOC ("Example Drone Services (demo)") is read-only built-in data kept outside saved profiles and ReOC records; it is never exported, backed up, or copied into a real profile, and shows a "DEMO: not for flight" banner when active.
 - A public-domain Natural Earth Australia overview and selected localities are bundled for offline reference, not as aviation charts. A separate public-domain OurAirports snapshot includes Australian aerodromes and airport-associated radio records, including community-reported CTAFs. A partial OpenAIP area-frequency reference is bundled; optional public AU airport/airspace downloads supersede that OpenAIP generation in lookup while retaining first-class geometry even without frequencies. All remain uncertified, partial and of unknown source-effective dates; proximity does not establish applicability. No official AIP, NOTAM, NAIPS briefing or weather-camera dataset is bundled. See `content-packs/NAVIGATION_PACKS.md`, `content-packs/COMMUNITY_AVIATION.md` and `content-packs/OPENAIP_DOWNLOADS.md`.
 - Coordinate measurements are mathematical results from the coordinates shown; they do not establish airspace applicability, radio-service selection, or flight clearance.
 - The Tools NOTAM explainer processes pasted text locally using a limited deterministic parser and glossary. It does not fetch or verify notices. Unsupported codes, schedules, and uncertain meanings are shown unchanged or flagged. This reading aid is not a current NOTAM briefing, operational advice, clearance, or replacement for the official notice.

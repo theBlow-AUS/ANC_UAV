@@ -6,12 +6,17 @@ export type ThemeMode = 'auto' | 'day' | 'night';
 export type TextScale = 1 | 1.15 | 1.3;
 export type DistanceUnit = 'km' | 'nm';
 export type Crew = 'solo' | 'multi';
+export type OperatingSource = 'recreational' | 'demo' | 'reoc';
 export type UiState = {
   theme: ThemeMode;
   text: TextScale;
   unit: DistanceUnit;
   crew: Crew;
   contacts: Contact[];
+  operatingSource: OperatingSource;
+  operatingSourceExplicit: boolean;
+  hideDemo: boolean;
+  starterNoticeDismissed: boolean;
   hydrated: boolean;
   storageError: string | null;
 };
@@ -51,11 +56,27 @@ function sanitize(raw: unknown): Partial<UiState> {
   if (r.unit === 'km' || r.unit === 'nm') out.unit = r.unit;
   if (r.crew === 'solo' || r.crew === 'multi') out.crew = r.crew;
   if ('contacts' in r) out.contacts = sanitizeContacts(r.contacts);
+  if (r.operatingSource === 'recreational' || r.operatingSource === 'demo' || r.operatingSource === 'reoc') {
+    out.operatingSource = r.operatingSource;
+  }
+  if (typeof r.operatingSourceExplicit === 'boolean') out.operatingSourceExplicit = r.operatingSourceExplicit;
+  if (typeof r.hideDemo === 'boolean') out.hideDemo = r.hideDemo;
+  if (typeof r.starterNoticeDismissed === 'boolean') out.starterNoticeDismissed = r.starterNoticeDismissed;
   return out;
 }
 
 let state: UiState = {
-  theme: 'auto', text: 1, unit: 'km', crew: 'solo', contacts: [], hydrated: false, storageError: null,
+  theme: 'auto',
+  text: 1,
+  unit: 'km',
+  crew: 'solo',
+  contacts: [],
+  operatingSource: 'recreational',
+  operatingSourceExplicit: false,
+  hideDemo: false,
+  starterNoticeDismissed: false,
+  hydrated: false,
+  storageError: null,
 };
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
@@ -63,8 +84,28 @@ let pending: Partial<UiState> = {};
 let writeChain: Promise<void> = Promise.resolve();
 
 function persisted() {
-  const { theme, text, unit, crew, contacts } = state;
-  return JSON.stringify({ theme, text, unit, crew, contacts: contacts.filter((c) => !isEmergencyDialString(c.number)) });
+  const {
+    theme,
+    text,
+    unit,
+    crew,
+    contacts,
+    operatingSource,
+    operatingSourceExplicit,
+    hideDemo,
+    starterNoticeDismissed,
+  } = state;
+  return JSON.stringify({
+    theme,
+    text,
+    unit,
+    crew,
+    contacts: contacts.filter((c) => !isEmergencyDialString(c.number)),
+    operatingSource,
+    operatingSourceExplicit,
+    hideDemo,
+    starterNoticeDismissed,
+  });
 }
 
 function persist() {
@@ -87,7 +128,6 @@ AsyncStorage.getItem(KEY)
     if (v) {
       try { saved = sanitize(JSON.parse(v)); } catch { error = 'Saved preferences were unreadable. Defaults are in use.'; }
     }
-    // Changes made before hydration finished win over stored values.
     state = { ...state, ...saved, ...pending, hydrated: true, storageError: error };
     state.contacts = sanitizeContacts(state.contacts);
     const hadPending = Object.keys(pending).length > 0;
@@ -101,8 +141,30 @@ AsyncStorage.getItem(KEY)
     emit();
   });
 
-export function setUi(patch: Partial<Pick<UiState, 'theme' | 'text' | 'unit' | 'crew' | 'contacts'>>) {
+export function setUi(
+  patch: Partial<
+    Pick<
+      UiState,
+      | 'theme'
+      | 'text'
+      | 'unit'
+      | 'crew'
+      | 'contacts'
+      | 'operatingSource'
+      | 'operatingSourceExplicit'
+      | 'hideDemo'
+      | 'starterNoticeDismissed'
+    >
+  >,
+) {
   const clean = sanitize(patch);
+  if (clean.operatingSource && clean.operatingSourceExplicit === undefined) {
+    clean.operatingSourceExplicit = true;
+  }
+  if (clean.hideDemo && state.operatingSource === 'demo' && !clean.operatingSource) {
+    clean.operatingSource = 'recreational';
+    clean.operatingSourceExplicit = true;
+  }
   state = { ...state, ...clean };
   emit();
   if (!state.hydrated) { pending = { ...pending, ...clean }; return; }

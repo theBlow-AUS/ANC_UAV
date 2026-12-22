@@ -23,7 +23,7 @@ function harness(file, overrides = {}) {
     return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
   };
   const mocks = {
-    react: { useState: state, useRef: initial => state(() => ({ current: initial }))[0], useEffect() {} },
+    react: { useState: state, useRef: initial => state(() => ({ current: initial }))[0], useEffect() {}, useMemo: fn => fn() },
     'react-native': { Text: 'Text', View: 'View', Pressable: 'Pressable', Platform: { OS: 'ios' }, Linking: { openSettings: async () => {} } },
     '@expo/vector-icons': { Feather: 'Feather' },
     'expo-router': { router: { navigate() {}, setParams() {} }, useLocalSearchParams: () => ({}) },
@@ -68,7 +68,7 @@ const text = node => {
 test('six tools live only in Tools, which precedes Settings', () => {
   const tools = read('app/(tabs)/tools.tsx'), tabs = read('app/(tabs)/_layout.tsx');
   assert.equal((tools.match(/<Accordion /g) || []).length, 6);
-  for (const name of ['NotamExplainer', 'MetBriefingExplainer', 'DistanceConverter', 'CoordinateCalculator', 'AerodromeDistanceComparison', 'AircraftWeatherComparison'])
+  for (const name of ['NotamExplainer', 'MetBriefingExplainer', 'DistanceConverter', 'CoordinateCalculator', 'AerodromeDistanceComparison', 'WindCheckTool'])
     assert.match(tools, new RegExp(`<${name}\\b`));
   assert.ok(tabs.indexOf('name="map"') < tabs.indexOf('name="tools"'));
   assert.ok(tabs.indexOf('name="tools"') < tabs.indexOf('name="settings"'));
@@ -113,20 +113,20 @@ test('distance conversion handles both directions, zero, invalid input and overf
   assert.match(text(render()), /0\.000 km/);
 });
 
-test('aerodrome and weather reference comparisons retain existing semantics', () => {
+test('aerodrome and wind check reference comparisons retain neutral semantics', () => {
   const h = harness('components/CalculationTools.tsx');
   let tree = h.render(h.exports.AerodromeDistanceComparison);
   field(tree, 'navigate-distance').props.onChangeText('5.5');
   tree = h.render(h.exports.AerodromeDistanceComparison);
-  assert.equal(all(tree, n => n.type === 'Verdict')[0].props.title, 'Inside mockup figure');
-  assert.match(text(tree), /not regulatory rules/);
+  assert.equal(all(tree, n => n.type === 'Verdict')[0].props.title, 'Within reference distance');
+  assert.match(text(tree), /Not a regulatory ruling/);
   const w = harness('components/CalculationTools.tsx');
-  tree = w.render(w.exports.AircraftWeatherComparison);
+  tree = w.render(w.exports.WindCheckTool);
+  field(tree, 'tools-wind-limit').props.onChangeText('12');
   field(tree, 'tools-wind').props.onChangeText('13');
-  field(tree, 'tools-temperature').props.onChangeText('51');
-  tree = w.render(w.exports.AircraftWeatherComparison);
-  assert.deepEqual(all(tree, n => n.type === 'Verdict').map(n => n.props.title), ['Above mockup figure', 'Outside mockup range']);
-  assert.match(text(tree), /do not use your active operating profile/);
+  tree = w.render(w.exports.WindCheckTool);
+  assert.deepEqual(all(tree, n => n.type === 'Verdict').map(n => n.props.title), ['Above entered limit']);
+  assert.match(text(tree), /not a go\/no-go decision/);
 });
 
 test('coordinate calculator computes distance/bearing, labels GPS and invalidates edited fix label', async () => {
@@ -149,8 +149,9 @@ test('map taps, GPS and measurement output remain outside disclosures; incident 
   assert.match(map, /testID="tap-destination-mode"/);
   assert.match(map, /label="Use current location"/);
   assert.match(map, /Initial true bearing/);
-  assert.ok(comms.indexOf('Loss of tower comms') < comms.indexOf('<Accordion'));
-  assert.match(comms, /summary=.*visibleAssignments/s);
+  assert.match(comms, /Assigned for this job/);
+  assert.match(comms, /incidentFrequencies\.map/);
+  assert.doesNotMatch(comms, /item\.packId === activePack\.id/);
   assert.match(read('app/(tabs)/settings.tsx'), /ANC UAV does not place emergency calls/);
 });
 
@@ -185,8 +186,22 @@ test('crew-message route shows the banner on Aviate while leaving its aircraft c
     '@/hooks/useUi': { useUi: () => ({ crew: 'multi', fs: n => n }) },
     '@/components/ActiveProfile': { ActiveProfile: 'ActiveProfile' },
     '@/components/PriorityRail': { PriorityRail: 'PriorityRail' },
+    '@/components/SourceChooser': {
+      DemoBanner: 'DemoBanner',
+      SourceChooser: 'SourceChooser',
+      useEffectiveOperatingSource: () => ({ source: 'recreational', showStarterNotice: false }),
+    },
     '@/components/UavWeather': { UavWeather: 'UavWeather' },
-    '@/context/AppDataContext': { useAppData: () => ({ storageError: null }) },
+    '@/context/AppDataContext': { useAppData: () => ({ storageError: null, incidentFrequencies: [] }) },
+    '@/lib/agency-frequencies': {
+      AGENCY_FREQUENCY_TYPE_LABELS: {},
+      formatFrequencySource: () => '',
+      formatFrequencyValue: () => '',
+      groupAgencyFrequencies: () => ({ activeOperator: null, activeOperatorEntries: [], allProfilesEntries: [], otherOperators: [] }),
+      useAgencyFrequencies: () => ({ entries: [], hydrated: true, storageError: null }),
+    },
+    '@/lib/operating-profiles': { findVersion: () => null },
+    '@/lib/profile-store': { useProfiles: () => ({ doc: null, hydrated: true, readBlocked: false, error: null }) },
   });
   const tree = h.render(h.exports.default);
   assert.ok(all(tree, n => n.type === 'Text' && text(n).includes('Communicate internally, with your crew, constantly.')).length);

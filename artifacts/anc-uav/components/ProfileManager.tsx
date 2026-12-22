@@ -1,32 +1,41 @@
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, DISPLAY, Panel, SectionHeading } from '@/components/FieldKit';
 import { operationText } from '@/components/ActiveProfile';
 import { ProfileTransfer } from '@/components/ProfileTransfer';
 import { ProfileForm, type FormMode } from '@/components/ProfileForm';
+import { DEMO_AIRCRAFT, DEMO_BANNER_TEXT, DEMO_LIMITS, DEMO_MANUAL, DEMO_OPERATOR, DEMO_PROFILE_NAME } from '@/data/demo-reoc';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { formatMetres } from '@/lib/aircraft';
-import { findVersion, starterDraft, toDraft, type OperatingProfile, type ProfileDraft, type ProfileVersion, type SaveTarget } from '@/lib/operating-profiles';
+import { blankProfileDraft, findVersion, toDraft, type OperatingProfile, type ProfileDraft, type ProfileVersion, type SaveTarget } from '@/lib/operating-profiles';
 import { profileStore, useProfiles, type ProfileResult } from '@/lib/profile-store';
 
 type Editing = { key: number; mode: FormMode; draft: ProfileDraft; target?: SaveTarget; versionCount: number };
-type Confirm = { kind: 'version' | 'profile' | 'reset'; id: string } | null;
+type Confirm = { kind: 'version' | 'profile'; id: string } | null;
 
 /** Settings: operating profiles grouped by operator / ReOC. One open form at a time; list actions lock while editing or busy. */
-export function ProfileManager() {
+export function ProfileManager({ startNewTrigger = false }: { startNewTrigger?: boolean }) {
   const c = useColors();
   const ui = useUi();
   const { doc, hydrated, readBlocked, error } = useProfiles();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startNewTrigger);
+  const [showExample, setShowExample] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (startNewTrigger && hydrated && !readBlocked && !editing) {
+      setOpen(true);
+      setEditing({ key: Date.now(), mode: 'new', draft: blankProfileDraft(), versionCount: 1 });
+    }
+  }, [startNewTrigger, hydrated, readBlocked]);
 
   const active = findVersion(doc, doc?.activeVersionId ?? null);
   const profiles = doc?.profiles ?? [];
@@ -82,7 +91,6 @@ export function ProfileManager() {
           {([
             ['edit-2', 'Edit', () => startForm('edit', toDraft(p, v), { profileId: p.id, versionId: v.id, expectedRevision: rev }, p.versions.length), `edit-${v.id}`],
             ['copy', 'Duplicate as new profile', () => startForm('duplicate', { ...toDraft(p, v), name: `${p.name} copy`.slice(0, 80) }), `duplicate-${v.id}`],
-            ['rotate-ccw', 'Restore defaults', () => setConfirm(ask === 'reset' ? null : { kind: 'reset', id: v.id }), `reset-${v.id}`],
             ['trash-2', 'Delete version', () => setConfirm(ask === 'version' ? null : { kind: 'version', id: v.id }), `delete-version-${v.id}`],
           ] as const).map(([icon, label, onPress, id]) => (
             <Pressable key={id} accessibilityRole="button" accessibilityLabel={`${label}, ${p.name} version ${v.label}`} accessibilityState={{ disabled: locked }}
@@ -93,10 +101,6 @@ export function ProfileManager() {
             </Pressable>
           ))}
         </View>
-        {ask === 'reset' ? confirmBox(
-          `Restore version ${v.label} to the starter figures (120 m, 30 m, 500 ft, 1500 m) and starter aircraft? The manual reference and effective note are cleared so these figures are not attributed to your manual.${isActive ? ' This version is in use, so Aviate changes immediately.' : ''}`,
-          'Restore defaults', () => run(() => profileStore.reset(v.id, rev), `Restored starter figures in ${p.name} version ${v.label}.`), `confirm-reset-${v.id}`)
-          : null}
         {ask === 'version' ? confirmBox(
           `Delete ${p.name} version ${v.label}?${p.versions.length === 1 ? ' It is the only version, so the profile is deleted too.' : ''}${isActive ? ' It is in use: Aviate will show no limits until you choose another version.' : ''}`,
           'Delete version', () => run(() => profileStore.removeVersion(v.id), `Deleted ${p.name} version ${v.label}.`), `confirm-delete-version-${v.id}`)
@@ -159,7 +163,7 @@ export function ProfileManager() {
         testID="toggle-profiles" disabled={busy || !!editing} onPress={() => setOpen(!open)}
         style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderLeftWidth: 8, borderLeftColor: c.ink, padding: 12, marginBottom: 12 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>IN USE ON AVIATE</Text>
+          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>ACTIVE REOC PROFILE</Text>
           <Text style={{ color: c.foreground, fontSize: ui.fs(17), fontWeight: '800' }}>
             {!hydrated ? 'Loading' : readBlocked ? 'Profiles could not load' : active ? `${active.profile.reoc} · ${active.profile.name} · version ${active.version.label}` : 'None selected'}
           </Text>
@@ -183,13 +187,33 @@ export function ProfileManager() {
             <ProfileForm key={editing.key} mode={editing.mode} initial={editing.draft} target={editing.target} reocOptions={reocs} versionCount={editing.versionCount}
               onSaved={(m) => { setEditing(null); setNotice(m); }} onCancel={() => setEditing(null)} />
           ) : (
-            <ActionButton icon="plus" label="New profile from starter" disabled={locked} testID="new-profile"
-              onPress={() => startForm('new', { ...starterDraft(), reoc: '', name: '', label: '1' })} />
+            <>
+              <ActionButton icon="plus" label="New profile" disabled={locked} testID="new-profile"
+                onPress={() => startForm('new', blankProfileDraft())} />
+              <ActionButton secondary icon="radio" label="Agency frequencies" disabled={busy} testID="profiles-agency-frequencies"
+                onPress={() => router.push('/agency-frequencies')} />
+              <ActionButton secondary icon="eye" label={showExample ? 'Hide example' : 'See example'} disabled={busy} testID="profiles-see-example"
+                onPress={() => setShowExample((v) => !v)} />
+            </>
           )}
+          {showExample && !editing ? (
+            <Panel>
+              <Badge tone="warning">{DEMO_BANNER_TEXT}</Badge>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
+                {`${DEMO_OPERATOR} · ${DEMO_PROFILE_NAME}`}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>
+                {`Manual: ${DEMO_MANUAL} · Height ${DEMO_LIMITS.maxHeightM} m · People ${DEMO_LIMITS.peopleM} m · Crewed ${DEMO_LIMITS.verticalFt} ft / ${DEMO_LIMITS.horizontalM} m · Aircraft: ${DEMO_AIRCRAFT.map((a) => `${a.name} ${a.distanceM} m`).join(', ')}`}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }}>
+                Read-only example only. Example figures are never copied into a real profile.
+              </Text>
+            </Panel>
+          ) : null}
           {!editing ? <ProfileTransfer doc={doc} disabled={locked} onDone={(m) => { setFailure(null); setNotice(m); }} /> : null}
           {editing ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '700', marginBottom: 8 }}>Other profile actions are locked while this draft is open.</Text> : null}
           {hydrated && !readBlocked && profiles.length === 0 ? (
-            <Panel><Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>No profiles saved. Aviate shows no limits until you create one and press Use version.</Text></Panel>
+            <Panel><Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>No profiles saved yet. Press New profile to enter figures from your own operations manual, or switch to Recreational or Demo ReOC.</Text></Panel>
           ) : null}
           {reocs.map((r) => (
             <View key={r} style={{ marginBottom: 6 }}>

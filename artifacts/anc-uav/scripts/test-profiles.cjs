@@ -25,17 +25,22 @@ function fake(init = {}) {
   return kv;
 }
 const match = s => P.findVersion(s.get().doc, s.get().doc?.activeVersionId);
-const draft = (patch = {}) => ({ ...P.starterDraft(), reoc: 'ReOC A', name: 'Field', label: 'v1', operationType: 'VLOS', ...patch });
+const draft = (patch = {}) => ({
+  reoc: 'ReOC A', name: 'Field', label: 'v1', operationType: 'VLOS', customOperation: '',
+  manual: '', effectiveNote: '', maxHeightM: '120', peopleM: '30', verticalFt: '500', horizontalM: '1500',
+  aircraft: P.clone([...A.DEFAULT_AIRCRAFT]), ...patch,
+});
 async function setup(init) { const kv = fake(init); const s = createProfileStore(kv); await s.ready; return { kv, s }; }
+async function setupWithStarter() { return setup({ [P.PROFILES_KEY]: JSON.stringify(P.starterDoc()) }); }
 const target = (s, m = match(s)) => ({ profileId: m.profile.id, versionId: m.version.id, expectedRevision: s.get().doc.revision });
 async function add(s, patch) { const result = await s.save(draft(patch)); assert.equal(result.ok, true, result.error); return result.versionId; }
 
-test('first installation commits exact defaults and touches only the profile key', async () => {
+test('first installation starts blank with no starter profile or preset aircraft and touches only the profile key', async () => {
   const { kv, s } = await setup({ 'anc-uav.ui.v1': 'display-data', 'anc-uav.app-data.v1': 'content-data' });
   assert.equal(s.get().readBlocked, false);
-  assert.deepEqual(match(s).version.limits, { maxHeightM: 120, peopleM: 30, verticalFt: 500, horizontalM: 1500 });
-  assert.deepEqual(match(s).version.aircraft.map(a => [a.name, a.distanceM]), [['Mini', 500], ['M30T', 1000], ['Matrice 4/5T', 800]]);
-  assert.equal(match(s).version.customOperation, 'Reference only');
+  assert.deepEqual(s.get().doc.profiles, []);
+  assert.equal(s.get().doc.activeVersionId, null);
+  assert.equal(match(s), null);
   assert.deepEqual(kv.writes, [P.PROFILES_KEY]);
   assert.equal(kv.data.get('anc-uav.ui.v1'), 'display-data');
   assert.equal(kv.data.get('anc-uav.app-data.v1'), 'content-data');
@@ -103,7 +108,7 @@ test('same profile names under different ReOCs remain independent; explicit comp
   assert.equal((await s.save(draft({ reoc: '  reoc   A ', name: ' FIELD ' }))).ok, false);
 });
 test('versions are independent snapshots; editing and rename preserve the other saved versions', async () => {
-  const { s } = await setup();
+  const { s } = await setupWithStarter();
   const original = match(s); const originalCopy = P.clone(original.version);
   const next = P.toDraft(original.profile, original.version);
   next.label = 'v2'; next.operationType = 'EVLOS'; next.maxHeightM = '100'; next.aircraft[0].distanceM = 600;
@@ -122,7 +127,7 @@ test('versions are independent snapshots; editing and rename preserve the other 
   assert.equal((await s.save(collision, target(s, second))).ok, false);
 });
 test('duplicate profile copies are isolated and draft cancellation requires no write', async () => {
-  const { kv, s } = await setup();
+  const { kv, s } = await setupWithStarter();
   const original = P.clone(match(s));
   const copy = P.toDraft(original.profile, original.version);
   copy.name = 'Copy'; copy.aircraft[0].name = 'Copy Mini';
@@ -148,7 +153,7 @@ test('validation rejects invalid numbers/metadata/aircraft and never changes val
   }
 });
 test('invalid form returns field errors and stale edits cannot overwrite newer settings', async () => {
-  const { kv, s } = await setup();
+  const { kv, s } = await setupWithStarter();
   const m = match(s), edit = P.toDraft(m.profile, m.version), t = target(s);
   const before = kv.data.get(P.PROFILES_KEY);
   const invalid = await s.save({ ...edit, maxHeightM: '0' }, t);
@@ -162,7 +167,7 @@ test('invalid form returns field errors and stale edits cannot overwrite newer s
   assert.equal(s.get().doc.profiles.length, 0);
 });
 test('failed saves/selections/deletes/resets preserve committed memory and disk without false success', async () => {
-  const { kv, s } = await setup();
+  const { kv, s } = await setupWithStarter();
   const before = kv.data.get(P.PROFILES_KEY), state = s.get();
   const m = match(s), d = P.toDraft(m.profile, m.version); d.maxHeightM = '99';
   kv.failWrite = true;
@@ -184,7 +189,7 @@ test('queued mutations apply to last committed document without mixing selection
   assert.deepEqual(again.get().doc, s.get().doc);
 });
 test('deleting active version clears selection without fallback, including final profile and relaunch', async () => {
-  const { s, kv } = await setup();
+  const { s, kv } = await setupWithStarter();
   const original = match(s);
   const other = await add(s);
   await s.select(other); await s.removeVersion(other);
@@ -198,7 +203,7 @@ test('deleting active version clears selection without fallback, including final
   await add(again); assert.equal(again.get().doc.activeVersionId, null);
 });
 test('restoring defaults is scoped to one version; clears stale source notes and retains profile identity', async () => {
-  const { s } = await setup();
+  const { s } = await setupWithStarter();
   const otherId = await add(s, { maxHeightM: '90', aircraft: [], manual: 'OM limits', effectiveNote: '2026', operationType: 'BVLOS' });
   const original = P.clone(match(s));
   const revision = s.get().doc.revision;
@@ -220,12 +225,12 @@ test('document validation rejects future schemas, missing selection, duplicates 
 });
 
 test('export/import round trip preserves versions, excludes selection, and respects replace/activate choices', async () => {
-  const { s } = await setup();
+  const { s } = await setupWithStarter();
   const v2 = await add(s, { reoc: 'ReOC B', name: 'Site', label: '2', manual: 'Manual 4', effectiveNote: 'note', maxHeightM: '90.5' });
   const text = P.exportProfiles(s.get().doc);
   assert.equal(text.includes('activeVersionId'), false);
   const incoming = P.parseTransfer(text);
-  const fresh = await setup();
+  const fresh = await setupWithStarter();
   const before = JSON.stringify(fresh.s.get().doc);
   const plan = P.planImport(fresh.s.get().doc, incoming);
   assert.ok(plan.some(p => p.isNew && p.name === 'Site'));
@@ -250,7 +255,7 @@ test('export/import round trip preserves versions, excludes selection, and respe
   assert.notEqual(before, JSON.stringify(fresh.s.get().doc));
 });
 test('invalid, unexpected, stale and failing imports leave saved data and selection unchanged', async () => {
-  const { kv, s } = await setup();
+  const { kv, s } = await setupWithStarter();
   const good = P.exportProfiles(s.get().doc);
   assert.throws(() => P.parseTransfer('nope'));
   assert.throws(() => P.parseTransfer(JSON.stringify({ ...JSON.parse(good), password: 'x' })));

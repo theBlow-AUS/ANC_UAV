@@ -5,7 +5,7 @@ import { ActionButton, Callout, Grid, Panel, Seg, TextField, Verdict } from './F
 import { useColors } from '../hooks/useColors';
 import { useUi } from '../hooks/useUi';
 import { setUi } from '../lib/ui-store';
-import { aerodromeComparison, NM, tempComparison, windComparison, type AeroType } from '../lib/airspace';
+import { aerodromeComparison, NM, windCheckComparison, type AeroType } from '../lib/airspace';
 import { kmToNm, nmToKm } from '../lib/geo';
 
 const number = (value: string) => value.trim() !== '' && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -37,9 +37,10 @@ export function AerodromeDistanceComparison() {
   const value = number(input);
   const km = value !== null && value >= 0 ? value * (unit === 'km' ? 1 : NM) : null;
   const result = km !== null && Number.isFinite(km) ? aerodromeComparison(type, km) : null;
+  const showRadioLink = ui.operatingSource !== 'recreational';
   return <>
-    <Callout title="Unverified mockup comparison">
-      These are reference figures from the supplied mockup, not regulatory rules, current airspace data or a determination that a radio call is required.
+    <Callout title="Distance comparison only">
+      Compares your entered distance against general 5.5 km / 3 NM reference values. Not a regulatory ruling, current airspace data, or a determination that a radio call is required or permitted.
     </Callout>
     <Seg label="Nearest aerodrome is" value={type} onChange={setType} options={[['tower', 'Towered'], ['unc', 'Uncontrolled / HLS']]} />
     <Seg label="Input unit" value={unit} onChange={v => setUi({ unit: v })} options={[['km', 'km'], ['nm', 'NM']]} />
@@ -47,29 +48,32 @@ export function AerodromeDistanceComparison() {
       placeholder="0.0" maxLength={24} testID="navigate-distance" />
     {result ? <Verdict tone={result.tone} glyph={result.glyph} title={result.title} text={result.text}>
       <Text style={{ color: c.foreground, fontWeight: '700', marginVertical: 4 }}>{km!.toFixed(2)} km · {kmToNm(km!).toFixed(2)} NM</Text>
-      {result.script ? <ActionButton secondary label={result.script === 'twr' ? 'Tower script' : 'CTAF script'} icon="radio"
+      {result.script && showRadioLink ? <ActionButton secondary label={result.script === 'twr' ? 'Sample tower script' : 'Sample CTAF script'} icon="radio"
         onPress={() => router.navigate({ pathname: '/comms', params: { sc: result.script! } })} /> : null}
     </Verdict> : input.trim() ? <Text style={{ color: c.destructive }}>Enter a finite, non-negative distance.</Text> : null}
     <ActionButton secondary icon="map" label="Measure on map" onPress={() => router.navigate('/map')} />
   </>;
 }
 
-export function AircraftWeatherComparison() {
+export function WindCheckTool() {
   const c = useColors();
+  const [limit, setLimit] = useState('');
   const [wind, setWind] = useState('');
-  const [temperature, setTemperature] = useState('');
-  const w = number(wind), t = number(temperature);
-  const validWind = w !== null && w >= 0 && Number.isFinite(w * 3.6);
+  const limitVal = number(limit);
+  const windVal = number(wind);
+  const validLimit = limitVal !== null && limitVal > 0 && Number.isFinite(limitVal * 3.6);
+  const validWind = windVal !== null && windVal >= 0 && Number.isFinite(windVal * 3.6);
   return <>
-    <Callout title="Model-specific, unverified figures">
-      Matrice 30T mockup values only. These do not use your active operating profile, verify manufacturer limits, or provide a go/no-go decision.
+    <Callout title="User-entered wind comparison">
+      Enter your aircraft’s wind limit from its manufacturer manual and the current wind speed. This is a number comparison only and not a go/no-go decision.
     </Callout>
     <Grid cols={2}>
-      <TextField label="Wind (m/s)" value={wind} onChangeText={setWind} keyboardType="decimal-pad" maxLength={24} placeholder="0" testID="tools-wind" />
-      <TextField label="Temperature (°C)" value={temperature} onChangeText={setTemperature} keyboardType="numbers-and-punctuation" maxLength={24} placeholder="0" testID="tools-temperature" />
+      <TextField label="Aircraft wind limit (m/s)" value={limit} onChangeText={setLimit} keyboardType="decimal-pad" maxLength={24} placeholder="e.g. 10.7" testID="tools-wind-limit" />
+      <TextField label="Current wind (m/s)" value={wind} onChangeText={setWind} keyboardType="decimal-pad" maxLength={24} placeholder="e.g. 8" testID="tools-wind" />
     </Grid>
-    {validWind ? <Verdict {...windComparison(w)} /> : wind.trim() ? <Text style={{ color: c.destructive }}>Enter a finite, non-negative wind speed.</Text> : null}
-    {t !== null ? <Verdict {...tempComparison(t)} /> : temperature.trim() ? <Text style={{ color: c.destructive }}>Enter a finite temperature.</Text> : null}
-    <Panel><Text style={{ color: c.mutedForeground, fontSize: 13 }}>For actual operations, use the approved aircraft/battery documentation, current weather and your operator's procedures.</Text></Panel>
+    {limit.trim() && !validLimit ? <Text style={{ color: c.destructive }}>Enter a positive aircraft wind limit in m/s.</Text> : null}
+    {wind.trim() && !validWind ? <Text style={{ color: c.destructive }}>Enter a finite, non-negative current wind speed in m/s.</Text> : null}
+    {validLimit && validWind ? <Verdict {...windCheckComparison(limitVal, windVal)} /> : null}
+    <Panel><Text style={{ color: c.mutedForeground, fontSize: 13 }}>Check manufacturer manuals, gust limits, altitude wind, and your operator’s procedures before flight.</Text></Panel>
   </>;
 }

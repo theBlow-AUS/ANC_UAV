@@ -22,7 +22,7 @@ const {
   extractSourceDetailSuggestions,
   findLessRestrictiveWarnings,
 } = require('../lib/manual-profile-candidates.ts');
-const { validateProfileDraft, exportProfiles } = require('../lib/operating-profiles.ts');
+const { PROFILES_KEY, starterDoc, validateProfileDraft, exportProfiles } = require('../lib/operating-profiles.ts');
 const { createProfileStore } = require('../lib/profile-store.ts');
 const {
   REOC_RECORDS_KEY,
@@ -483,7 +483,7 @@ test('Phase 3: flags less-restrictive figures and removes edited page references
 });
 
 test('Phase 3: saving reviewed draft keeps activeVersionId and existing versions unchanged and rejects stale revision', async () => {
-  const kv = new Map();
+  const kv = new Map([[PROFILES_KEY, JSON.stringify(starterDoc())]]);
   const storage = {
     async getItem(key) { return kv.has(key) ? kv.get(key) : null; },
     async setItem(key, value) { kv.set(key, value); },
@@ -707,7 +707,7 @@ test('Phase 4: two documents naming different people in the same role flag older
   const idx = makeIndex([{ pageNumber: 1, method: 'embedded-text', text: 'Chief Remote Pilot   Jordan Sample   ARN 0000012\nATSB Reporting   1800 000 000' }]);
   const ext = extractReocFromManual(idx);
   const rec = buildReocRecordFromExtraction({
-    linkedReocLabel: profiles.get().doc.profiles[0].reoc,
+    linkedReocLabel: 'Example Rotor Services',
     index: idx,
     extraction: ext,
     decisions: includeAllDecisions(ext),

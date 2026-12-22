@@ -4,41 +4,39 @@
 
 Profiles store operator-entered reference figures. A ReOC/operator label, operation type, manual note, effective-date note or version label is an unverified declaration. The app does not check a ReOC, approve a manual, determine airspace applicability, establish VLOS, or authorise VLOS/EVLOS/BVLOS operations.
 
-The starter reference is deliberately assigned to **Unassigned operator / ReOC**, with custom operation **Reference only**:
+## Neutral start, sources, and blank new profiles
 
-| Reference | Starter value |
-| --- | --- |
-| Maximum height AGL | 120 m |
-| Distance from people | 30 m |
-| Crewed-aircraft vertical separation | 500 ft |
-| Crewed-aircraft horizontal separation | 1,500 m |
-| Mini distance from home point | 500 m |
-| M30T distance from home point | 1,000 m |
-| Matrice 4/5T distance from home point | 800 m |
+New installs start on **Recreational** (CASA basic rules summary) with **no starter profile and no preset aircraft**. **New profile** always starts blank. **Restore defaults** has been removed so sample figures are never written into a real profile.
 
-These are the user's requested starting figures, not independently verified limits. Operation labels never change the numbers automatically. All numeric fields use their displayed fixed units and allow positive decimals up to 100,000; this is a storage/input bound, not a legal limit.
+Three user-chosen operating sources are available on Aviate and in Settings:
+- **Recreational**: shows the offline CASA basic rules summary and never suggests transmitting on aviation VHF radio.
+- **Demo ReOC**: shows a read-only invented example ("Example Drone Services (demo)") with a persistent "DEMO: not for flight" banner. Kept outside saved profiles so it is never exported, backed up, edited, or copied into a real profile.
+- **My ReOC profile**: shows the saved profile version the user activated. If the chosen profile is deleted or cannot load, Aviate shows "No profile in use. Choose one." and no limits.
+
+Existing installs keep every saved profile and aircraft distance. If an existing install still has the untouched legacy starter active ("Unassigned operator / ReOC"), the app switches to Recreational and displays a one-time notice ("Your starter figures are saved in Profiles. Give them an operator name to use them."). If the user renamed the operator, it stays in use.
+
+All numeric fields use their displayed fixed units and allow positive decimals up to 100,000; this is a storage/input bound, not a legal limit.
 
 ## Saved sets and versions
 
 - Settings manages profiles grouped by operator/ReOC. A profile has a name and separately saved versions. A version contains its operation type, manual/effective notes, all four limits and the complete aircraft list.
-- A new profile can start from the starter set or copy a saved version. A new version copies its source but has independent values; editing it does not update older versions.
+- A new profile starts blank (or copies an existing user-saved version when duplicating). A new version copies its source version but has independent values; editing it does not update older versions.
 - ReOC and profile name describe the whole profile, so editing those fields renames or moves all its versions. Version labels must be unique within a profile. The same profile name can exist under different ReOCs.
 - Creating or duplicating a version does not activate it. Use an explicit selection to change the complete active set; Aviate identifies that saved selection.
 - Aircraft edits within a profile form are drafts until the whole profile version is saved. Cancel leaves the saved set unchanged.
-- Removing the active version or its profile clears the selection. The app does not silently choose another version, the latest version, a more permissive set or starter values.
-- Restoring defaults is confirmed and scoped to the selected version. It restores the four numeric values and three starter aircraft, and clears its manual/effective notes so restored figures cannot retain misleading source attribution. Identity and operation label remain unchanged and unverified.
+- Removing the active version or its profile clears the selection. The app does not silently choose another version, the latest version, Recreational, or Demo ReOC.
 
 ## Storage and migration
 
-Profiles, selection and all limits/aircraft are held together in one versioned AsyncStorage document, independently of display/contact preferences, agency content packs, radio assignments and credentials. Writes are queued and the UI only receives a new saved set after the storage write succeeds. A stale edit is rejected rather than overwriting a newer saved revision.
+Profiles, selection and all limits/aircraft are held together in one versioned AsyncStorage document (`anc-uav.operating-profiles.v1`), independently of display/contact/source preferences (`anc-uav.ui.v1`), standing agency frequencies (`anc-uav.agency-frequencies.v1`), agency content packs, job-assigned frequencies and credentials. Writes are queued and the UI only receives a new saved set after the storage write succeeds. A stale edit is rejected rather than overwriting a newer saved revision.
 
-The first load reads the previous aircraft key only if no profile document exists. It copies the entire valid legacy list, including edited values, removed defaults, source notes and intentionally empty lists, into the starter reference. The legacy key is never deleted or overwritten. A damaged legacy list is not partially migrated or replaced by defaults. If reads, validation, migration or the first save fail, editing is blocked and a reload control is shown. A valid existing profile document does not consult legacy data, including after every profile has been deleted.
+The first load reads the previous legacy aircraft key only if no profile document exists. On a brand-new install (no profile document and no legacy aircraft key), the store starts with an empty profiles list and no active selection. If a valid legacy aircraft list exists, it is preserved in a migrated profile without deleting or overwriting the legacy key. If reads, validation, migration or the first save fail, editing is blocked and a reload control is shown.
 
 These records are ordinary local preferences, **not encrypted credential-vault entries**. They are not transmitted to Replit or an app server; no account, subscription or runtime service is needed. Do not place passwords in profile fields. Operating-system backups may include this data; backup exclusion and physical-device restore behaviour have not been verified. There is no cloud recovery or synchronisation.
 
 ## Backup export and import
 
-Settings can export all profiles as a local JSON file through the system share sheet (Save to Files, AirDrop, etc.) and import one chosen with the Files picker. No account or network call is involved. The file holds ReOC, profile name, versions, operation type, notes, the four limits and aircraft lists with source notes. It excludes selection, revision, vault credentials, display/contact preferences, agency packs, radio data and incident data, and it is **unencrypted**. Unknown fields are rejected rather than ignored.
+Settings can export all saved profiles and standing agency frequencies as a local JSON file (format version 2) through the system share sheet (Save to Files, AirDrop, etc.) and import format version 1 or version 2 files chosen with the Files picker. Demo ReOC is never exported. ReOC records (names, phone numbers, ARNs), vault credentials, display/contact preferences and job-assigned frequencies remain excluded, and backups are **unencrypted**. Unknown fields are rejected rather than ignored.
 
 Import validates the whole file, then shows a preview before anything is saved: new profiles, new versions, identical versions and conflicts (same ReOC + profile name + version label with different content). Profiles are matched by normalised ReOC and name, versions by label; imported records get new IDs, so separate ReOCs and versions stay separate. Conflicts keep the saved version unless you choose replacement per version. Importing never changes the version in use unless you separately choose one in the preview. Cancelling, a stale preview (saved profiles changed meanwhile), an invalid file or a failed write leaves saved data and selection unchanged. Imported labels are unverified declarations, never approval.
 

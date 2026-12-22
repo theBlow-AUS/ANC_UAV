@@ -150,7 +150,7 @@ export function AircraftEditor({ list, onChange, disabled = false, onStagedChang
       ))}
       <View style={{ borderWidth: 2, borderColor: c.border, padding: 10, gap: 2 }}>
         <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(19), textTransform: 'uppercase' }}>{editing ? 'Edit aircraft' : 'Add aircraft'}</Text>
-        <TextField label="Aircraft name" value={draft.name} onChangeText={(t) => setDraft((d) => ({ ...d, name: t }))} placeholder="Mini, M30T, Matrice 4/5T" maxLength={NAME_MAX} editable={!disabled} testID="aircraft-name" hint={errs.name} />
+        <TextField label="Aircraft name" value={draft.name} onChangeText={(t) => setDraft((d) => ({ ...d, name: t }))} placeholder="e.g. Small multirotor" maxLength={NAME_MAX} editable={!disabled} testID="aircraft-name" hint={errs.name} />
         <TextField label="Distance from home point (metres)" value={draft.distance} onChangeText={(t) => setDraft((d) => ({ ...d, distance: t }))} placeholder="500" keyboardType="decimal-pad" editable={!disabled} testID="aircraft-distance" hint={errs.distance ?? 'Metres. Decimals allowed.'} />
         <TextField label="Source / version note (optional)" value={draft.source} onChangeText={(t) => setDraft((d) => ({ ...d, source: t }))} placeholder="Ops manual v3.2, section 4" maxLength={SOURCE_MAX} editable={!disabled} testID="aircraft-source" hint="A note does not make the figure approved." />
         {full ? <Callout title="Aircraft limit" tone="danger">{`This version already has ${MAX_AIRCRAFT} aircraft. Remove one to add another.`}</Callout> : null}

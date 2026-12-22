@@ -336,7 +336,7 @@ test('weather has no automatic retrieval path; placement and local reading stay 
   const ui = fs.readFileSync(require.resolve('../components/UavWeather.tsx'), 'utf8');
   assert.doesNotMatch(ui.slice(ui.indexOf('useEffect(()'), ui.indexOf('async function toggleConsent')), /downloadWeather\(|refresh\(/);
   const aviate = fs.readFileSync(require.resolve('../app/(tabs)/index.tsx'), 'utf8');
-  assert.ok(aviate.indexOf('<UavWeather') < aviate.indexOf('label="Traffic call script"'));
+  assert.ok(aviate.indexOf('<UavWeather') < aviate.indexOf('label="Sample traffic call wording"'));
   const navigate = fs.readFileSync(require.resolve('../app/(tabs)/navigate.tsx'), 'utf8');
   assert.doesNotMatch(navigate, /<MetBriefingExplainer/);
   const tools = fs.readFileSync(require.resolve('../app/(tabs)/tools.tsx'), 'utf8');

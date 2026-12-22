@@ -22,6 +22,7 @@ function RootLayoutNav() {
       <Stack.Screen name="accounts" />
       <Stack.Screen name="references" />
       <Stack.Screen name="add-assignment" />
+      <Stack.Screen name="agency-frequencies" />
       <Stack.Screen name="imported-document" />
       <Stack.Screen name="manual-analysis" />
       <Stack.Screen name="manual-search" />

@@ -1,5 +1,5 @@
 import { Accordion } from '@/components/Accordion';
-import { AerodromeDistanceComparison, AircraftWeatherComparison, DistanceConverter } from '@/components/CalculationTools';
+import { AerodromeDistanceComparison, DistanceConverter, WindCheckTool } from '@/components/CalculationTools';
 import { CoordinateCalculator } from '@/components/CoordinateCalculator';
 import { Callout, Screen } from '@/components/FieldKit';
 import { MetBriefingExplainer } from '@/components/MetBriefingExplainer';
@@ -22,11 +22,11 @@ export default function ToolsScreen() {
     <Accordion title="Coordinate distance & bearing" summary="Manual points or GPS origin · km, NM and true bearing" icon="compass" testID="tools-coordinates">
       <CoordinateCalculator />
     </Accordion>
-    <Accordion title="Aerodrome distance comparison" summary="Unverified mockup reference · not a radio or clearance decision" icon="navigation" testID="tools-aerodrome">
+    <Accordion title="Aerodrome distance comparison" summary="General 5.5 km / 3 NM distance comparison · not a clearance decision" icon="navigation" testID="tools-aerodrome">
       <AerodromeDistanceComparison />
     </Accordion>
-    <Accordion title="Wind & temperature comparison" summary="Matrice 30T mockup figures only · not active-profile limits" icon="wind" testID="tools-weather-comparison">
-      <AircraftWeatherComparison />
+    <Accordion title="Wind check" summary="Compare current wind against your aircraft's entered limit" icon="wind" testID="tools-weather-comparison">
+      <WindCheckTool />
     </Accordion>
   </Screen>;
 }

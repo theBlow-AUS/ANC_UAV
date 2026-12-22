@@ -158,26 +158,17 @@ export default function LibraryScreen() {
         );
       })}
 
-      <SectionHeading title="Bundled NSW RFS source notes" />
+      <SectionHeading title="Built-in general reference" />
       <Panel>
         <View style={{ gap: 6 }}>
-          <Badge tone="warning">QRG MOCKUP — APPROVAL PENDING</Badge>
+          <Badge tone="muted">GENERAL REFERENCE</Badge>
           <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-            RPAS Operator Quick Reference
+            Navigation & weather shorthand
           </Text>
           <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
-            The supplied two-sided A5 mockup is kept as full reference content in Quick Reference. Personal contacts were omitted.
+            Neutral navigation legend, weather abbreviations, and sample radio wording. Import your own operator manuals below for local search and review.
           </Text>
           <ActionButton label="Open Quick Reference" icon="book-open" secondary onPress={() => router.push('/quick-reference')} />
-        </View>
-        <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, gap: 6 }}>
-          <Badge tone="warning">NOT BUNDLED</Badge>
-          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
-            RFS SOPs Uncrewed Aerial Vehicles
-          </Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
-            The supplied January 2025 PDF is not packaged in the app. Its filename and internal revision/footer differ; import a controlled copy after confirming its status and distribution rights.
-          </Text>
         </View>
       </Panel>
 

@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { DEFAULT_AIRCRAFT, MAX_AIRCRAFT, parseDistance, type Aircraft } from './aircraft';
+import {
+  AGENCY_FREQUENCY_TYPES,
+  MAX_AGENCY_FREQUENCIES,
+  sanitizeAgencyFrequencyList,
+  type AgencyFrequency,
+} from './agency-frequencies';
 
 export const PROFILES_KEY = 'anc-uav.operating-profiles.v1';
+export const UNTOUCHED_STARTER_REOC = 'Unassigned operator / ReOC';
+export const STARTER_NOTICE_TEXT = 'Your starter figures are saved in Profiles. Give them an operator name to use them.';
 export const DEFAULT_LIMITS = { maxHeightM: 120, peopleM: 30, verticalFt: 500, horizontalM: 1500 };
 export const OPERATIONS = ['VLOS', 'EVLOS', 'BVLOS', 'CUSTOM'] as const;
 export type Operation = typeof OPERATIONS[number];
@@ -44,8 +52,47 @@ const transferSchema = z.object({
     if (labels.size !== p.versions.length) ctx.addIssue({ code: 'custom', message: 'The file repeats a version label within a profile.' });
   }
 });
+const transferFrequencySchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  type: z.enum(AGENCY_FREQUENCY_TYPES),
+  value: z.string().trim().min(1).max(60),
+  areaOrScope: z.string().max(120),
+  whenToUse: z.string().max(200),
+  sourceKind: z.enum(['user', 'manual']),
+  sourceLabel: z.string().max(100),
+  sourcePage: z.string().max(20),
+  dateChecked: z.string().max(30),
+  operatorScope: z.string().max(80),
+}).strict();
+
+const transferV2Schema = z.object({
+  format: z.literal(TRANSFER_FORMAT),
+  formatVersion: z.literal(2),
+  exportedAt: z.string().max(40),
+  notice: z.string().max(1000),
+  profiles: z.array(importProfileSchema).max(100),
+  agencyFrequencies: z.array(transferFrequencySchema).max(MAX_AGENCY_FREQUENCIES),
+}).strict().superRefine((t, ctx) => {
+  if (t.profiles.length === 0 && t.agencyFrequencies.length === 0) {
+    ctx.addIssue({ code: 'custom', message: 'The backup file contains no profiles or agency frequencies.' });
+  }
+  const identities = new Set<string>();
+  for (const p of t.profiles) {
+    const identity = JSON.stringify([normalise(p.reoc), normalise(p.name)]);
+    if (identities.has(identity)) ctx.addIssue({ code: 'custom', message: 'The file lists the same profile twice.' });
+    identities.add(identity);
+    const labels = new Set(p.versions.map(v => normalise(v.label)));
+    if (labels.size !== p.versions.length) ctx.addIssue({ code: 'custom', message: 'The file repeats a version label within a profile.' });
+  }
+});
+
 export type TransferVersion = z.infer<typeof importVersionSchema>;
 export type TransferProfile = z.infer<typeof importProfileSchema>;
+export type TransferBundle = {
+  formatVersion: 1 | 2;
+  profiles: TransferProfile[];
+  agencyFrequencies: AgencyFrequency[];
+};
 
 const docSchema = z.object({
   version: z.literal(1), revision: z.number().int().nonnegative(),
@@ -92,17 +139,25 @@ export function readProfiles(raw: string): ProfilesDoc {
   if (raw.length > 2_000_000) throw new Error('Saved profile data exceeds the supported size.');
   return docSchema.parse(JSON.parse(raw));
 }
+export function emptyProfilesDoc(): ProfilesDoc {
+  return docSchema.parse({
+    version: 1,
+    revision: 0,
+    activeVersionId: null,
+    profiles: [],
+  });
+}
 export function starterDoc(aircraft: Aircraft[] = clone([...DEFAULT_AIRCRAFT])): ProfilesDoc {
   return docSchema.parse({
     version: 1, revision: 0, activeVersionId: 'starter-version',
-    profiles: [{ id: 'starter-profile', reoc: 'Unassigned operator / ReOC', name: 'Starter reference',
+    profiles: [{ id: 'starter-profile', reoc: UNTOUCHED_STARTER_REOC, name: 'Starter reference',
       versions: [{ id: 'starter-version', label: '1', operationType: 'CUSTOM', customOperation: 'Reference only',
         manual: '', effectiveNote: '', limits: { ...DEFAULT_LIMITS }, aircraft }] }],
   });
 }
-/** Migration is all-or-nothing. Never discard or silently reseed damaged legacy entries. */
+/** New installs start blank (no starter profile, no preset aircraft). Legacy anc-uav.aircraft.v1 installs keep their saved aircraft. */
 export function migrateAircraft(raw: string | null): ProfilesDoc {
-  if (raw === null) return starterDoc();
+  if (raw === null) return emptyProfilesDoc();
   if (raw.length > 2_000_000) throw new Error('Legacy aircraft data is too large.');
   const legacy = z.object({ version: z.literal(1), aircraft: aircraftList }).passthrough().parse(JSON.parse(raw));
   return starterDoc(legacy.aircraft);
@@ -116,9 +171,49 @@ export function toDraft(profile: OperatingProfile, version: ProfileVersion): Pro
     aircraft: clone(version.aircraft),
   };
 }
+export function blankProfileDraft(): ProfileDraft {
+  return {
+    reoc: '', name: '', label: '1', operationType: 'VLOS', customOperation: '',
+    manual: '', effectiveNote: '', maxHeightM: '', peopleM: '', verticalFt: '', horizontalM: '',
+    aircraft: [],
+  };
+}
 export function starterDraft(): ProfileDraft {
-  const p = starterDoc().profiles[0];
-  return toDraft(p, p.versions[0]);
+  return blankProfileDraft();
+}
+export function isUntouchedStarterActive(doc: ProfilesDoc | null): boolean {
+  if (!doc) return false;
+  const active = findVersion(doc, doc.activeVersionId);
+  if (!active) return false;
+  return normalise(active.profile.reoc) === normalise(UNTOUCHED_STARTER_REOC);
+}
+export function resolveOperatingSource(input: {
+  profilesDoc: ProfilesDoc | null;
+  savedSource: 'recreational' | 'demo' | 'reoc';
+  savedExplicit: boolean;
+  hideDemo: boolean;
+  starterNoticeDismissed: boolean;
+}): { source: 'recreational' | 'demo' | 'reoc'; showStarterNotice: boolean } {
+  const { profilesDoc, savedSource, savedExplicit, hideDemo, starterNoticeDismissed } = input;
+  const untouchedStarter = isUntouchedStarterActive(profilesDoc);
+  if (savedExplicit) {
+    const source = savedSource === 'demo' && hideDemo ? 'recreational' : savedSource;
+    return {
+      source,
+      showStarterNotice: source === 'recreational' && untouchedStarter && !starterNoticeDismissed,
+    };
+  }
+  if (!profilesDoc || profilesDoc.profiles.length === 0) {
+    return { source: 'recreational', showStarterNotice: false };
+  }
+  const active = findVersion(profilesDoc, profilesDoc.activeVersionId);
+  if (active && !untouchedStarter) {
+    return { source: 'reoc', showStarterNotice: false };
+  }
+  if (untouchedStarter) {
+    return { source: 'recreational', showStarterNotice: !starterNoticeDismissed };
+  }
+  return { source: 'recreational', showStarterNotice: false };
 }
 export function validateProfileDraft(d: ProfileDraft):
   { ok: true; value: { reoc: string; name: string; version: Omit<ProfileVersion, 'id'> } } |
@@ -158,13 +253,59 @@ export function exportProfiles(doc: ProfilesDoc, now = new Date()): string {
     })),
   }, null, 2);
 }
-export function parseTransfer(raw: string): TransferProfile[] {
+
+/** Format version 2 backup: profiles plus standing agency frequencies. ReOC records, credentials, and preferences remain excluded. */
+export function exportProfilesWithFrequencies(
+  doc: ProfilesDoc,
+  agencyFrequencies: AgencyFrequency[],
+  now = new Date(),
+): string {
+  return JSON.stringify({
+    format: TRANSFER_FORMAT,
+    formatVersion: 2,
+    exportedAt: now.toISOString(),
+    notice: 'Operator-entered reference figures and standing agency frequencies exported from ANC UAV. Names, manual notes, version labels and frequencies are unverified declarations and are not approval or authorisation. Importing this file does not select a version.',
+    profiles: doc.profiles.map((p) => ({
+      reoc: p.reoc,
+      name: p.name,
+      versions: p.versions.map(({ id: _id, ...v }) => v),
+    })),
+    agencyFrequencies: agencyFrequencies.map((f) => ({
+      name: f.name,
+      type: f.type,
+      value: f.value,
+      areaOrScope: f.areaOrScope,
+      whenToUse: f.whenToUse,
+      sourceKind: f.sourceKind,
+      sourceLabel: f.sourceLabel,
+      sourcePage: f.sourcePage,
+      dateChecked: f.dateChecked,
+      operatorScope: f.operatorScope,
+    })),
+  }, null, 2);
+}
+
+export function parseTransferBundle(raw: string): TransferBundle {
   if (raw.length > TRANSFER_MAX_CHARS) throw new Error('This file is larger than the supported profile size.');
   let json: unknown;
   try { json = JSON.parse(raw.replace(/^\uFEFF/, '')); } catch { throw new Error('This file is not valid JSON.'); }
-  const parsed = transferSchema.safeParse(json);
-  if (!parsed.success) throw new Error('This is not a valid ANC UAV ReOC profile backup, or it contains unsupported or unexpected fields. Nothing was imported.');
-  return parsed.data.profiles;
+  const v1 = transferSchema.safeParse(json);
+  if (v1.success) {
+    return { formatVersion: 1, profiles: v1.data.profiles, agencyFrequencies: [] };
+  }
+  const v2 = transferV2Schema.safeParse(json);
+  if (v2.success) {
+    const cleanFrequencies = sanitizeAgencyFrequencyList(v2.data.agencyFrequencies);
+    if (cleanFrequencies.length !== v2.data.agencyFrequencies.length) {
+      throw new Error('One or more agency frequencies in this file are invalid. Nothing was imported.');
+    }
+    return { formatVersion: 2, profiles: v2.data.profiles, agencyFrequencies: cleanFrequencies };
+  }
+  throw new Error('This is not a valid ANC UAV ReOC profile backup, or it contains unsupported or unexpected fields. Nothing was imported.');
+}
+
+export function parseTransfer(raw: string): TransferProfile[] {
+  return parseTransferBundle(raw).profiles;
 }
 export type VersionPlan = { key: string; label: string; status: 'add' | 'same' | 'conflict'; incoming: TransferVersion };
 export type ProfilePlan = { index: number; reoc: string; name: string; isNew: boolean; versions: VersionPlan[] };

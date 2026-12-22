@@ -64,6 +64,7 @@ export function ManualReocReview({
   const [reocLabel, setReocLabel] = useState(defaultReocLabel);
   const [decisions, setDecisions] = useState<ReocReviewDecisions>(() => emptyReocReviewDecisions());
   const [draftHydrated, setDraftHydrated] = useState(false);
+  const [legacyResetNotice, setLegacyResetNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -72,6 +73,7 @@ export function ManualReocReview({
   useEffect(() => {
     let active = true;
     setDraftHydrated(false);
+    setLegacyResetNotice(null);
     setNotice(null);
     setError(null);
     hydratedDocId.current = null;
@@ -80,6 +82,11 @@ export function ManualReocReview({
       if (saved) {
         setReocLabel(saved.reocLabel || defaultReocLabel);
         setDecisions(saved.decisions);
+        if (saved.wasResetFromLegacyPositionKeys) {
+          setLegacyResetNotice(
+            'Earlier saved review choices were reset to Not reviewed because they were linked by list position. Records already saved were not changed.',
+          );
+        }
       } else {
         setReocLabel(defaultReocLabel);
         setDecisions(emptyReocReviewDecisions());
@@ -185,6 +192,11 @@ export function ManualReocReview({
 
         {open && extraction ? (
           <View style={{ gap: 12, marginTop: 8 }}>
+            {legacyResetNotice ? (
+              <Callout title="Review choices reset" tone="warning">
+                {legacyResetNotice}
+              </Callout>
+            ) : null}
             {extraction.warnings.map((w) => (
               <Callout key={w} title="Document note" tone="warning">{w}</Callout>
             ))}

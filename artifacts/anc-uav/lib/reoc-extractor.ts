@@ -117,7 +117,7 @@ function isCompleteRequirement(text: string): boolean {
   return true;
 }
 
-function extractRequirements(index: ManualAnalysisIndex): {
+function extractRequirements(index: ManualAnalysisIndex, seen: Map<string, number>): {
   requirements: ReocRequirement[];
   totalRequirementsFound: number;
   requirementsBySection: ReocRequirementSection[];
@@ -137,13 +137,15 @@ function extractRequirements(index: ManualAnalysisIndex): {
         text.matchAll(/\b\d+(?:[.,]\d+)?\s*(?:m|metres?|ft|feet|km|nm|kt|knots|%)\b/gi),
         (match) => match[0],
       );
+      const exactWording = text.slice(0, 1000);
+      const normalizedRuleBody = exactWording.replace(/^\s*(?:\d+(?:\.\d+)*[.)]?|[-*•])\s+/, '');
       requirements.push({
-        id: makeId('req', requirements.length + 1),
+        id: makeContentKey('req', index.documentId, current.page, [requirementSection, normalizedRuleBody], seen),
         operation,
         condition: detectConditionInText(text),
         group: detectRequirementGroup(text),
         heading: requirementSection,
-        exactWording: text.slice(0, 1000),
+        exactWording,
         figuresWithUnits: Array.from(new Set(figures)).slice(0, 10),
         sourceDocument: index.metadata.manualTitle,
         sourcePage: current.page,
@@ -292,8 +294,37 @@ function extractApprovedAircraft(lines: string[]): string[] {
   return Array.from(new Set(aircraft)).slice(0, 20);
 }
 
-function makeId(prefix: string, seq: number) {
-  return `${prefix}-${seq}`;
+function hashContentSegment(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}`;
+}
+
+export function normalizeReviewContent(parts: Array<string | number | null | undefined>): string {
+  return parts
+    .map((part) => String(part ?? '').toLowerCase().replace(/\s+/g, ' ').trim())
+    .join('|');
+}
+
+export function makeContentKey(
+  kind: 'person' | 'contact' | 'approval' | 'req' | 'disagree',
+  documentId: string,
+  page: number | null,
+  parts: Array<string | number | null | undefined>,
+  seen: Map<string, number>,
+): string {
+  const payload = normalizeReviewContent([documentId, kind, page ?? 'none', ...parts]);
+  const base = `c2:${kind}:${hashContentSegment(payload)}`;
+  const count = (seen.get(base) ?? 0) + 1;
+  seen.set(base, count);
+  return count === 1 ? base : `${base}#${count}`;
 }
 
 function normalizeTextLines(text: string): string[] {
@@ -455,13 +486,20 @@ export function extractCasaInstrument(index: ManualAnalysisIndex): ReocApproval[
     index.pages.find((page) => page.text.toLowerCase().includes(instrumentNumber.toLowerCase()))?.pageNumber ??
     index.pages[0]?.pageNumber ??
     1;
-  const approvalIdSource = `${instrumentNumber}-${revision || index.metadata.manualVersion || index.documentId}`;
+  const holder = holderMatch ? cleanInstrumentHolder(holderMatch[1]) || index.metadata.operatorName : index.metadata.operatorName;
+  const seenApprovalKeys = new Map<string, number>();
   return [
     {
-      id: `approval-${approvalIdSource.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      id: makeContentKey(
+        'approval',
+        index.documentId,
+        instrumentPage,
+        [instrumentNumber, revMatch || revision, holder, allows],
+        seenApprovalKeys,
+      ),
       instrumentNumber,
       revision: revMatch,
-      holder: holderMatch ? cleanInstrumentHolder(holderMatch[1]) || index.metadata.operatorName : index.metadata.operatorName,
+      holder,
       arn: arnMatch ? arnMatch[1].trim() : '',
       allows,
       area: areaMatch ? areaMatch[1].trim() : `${index.metadata.country} · ${index.metadata.region}`,
@@ -506,7 +544,7 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
   const missingSectionsFromContents: ReocOperation[] = [];
   const listedApprovalsInManual: ReocOperation[] = [];
   let statedTotalPages: number | null = null;
-  let seq = 0;
+  const seenKeys = new Map<string, number>();
 
   const docDate = index.metadata.effectiveDateNote || '';
 
@@ -539,9 +577,14 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
       /[^.\n]*(?:schedule\s+1\s+conditions?\s+override|reoc\s+manual\s+overrides?\s+the\s+sop|takes?\s+precedence\s+over)[^.\n]*\.?/i,
     );
     if (precedenceMatch) {
-      seq += 1;
       disagreements.push({
-        id: makeId('prec', seq),
+        id: makeContentKey(
+          'disagree',
+          index.documentId,
+          page.pageNumber,
+          ['Document precedence stated', precedenceMatch[0].trim()],
+          seenKeys,
+        ),
         topic: 'Document precedence stated',
         firstStatement: precedenceMatch[0].trim(),
         firstSource: `${index.metadata.manualTitle} (p. ${page.pageNumber ?? '?'})`,
@@ -635,9 +678,14 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
           .trim();
         const hasPersonEvidence = Boolean(personArn || personEmail || phones.length || dateApproved);
         if (isPlausiblePersonName(namePart) && (inPersonnelSection || hasPersonEvidence)) {
-          seq += 1;
           keyPeople.push({
-            id: makeId('person', seq),
+            id: makeContentKey(
+              'person',
+              index.documentId,
+              page.pageNumber,
+              [role.label, namePart, personArn, dateApproved],
+              seenKeys,
+            ),
             position: role.label,
             name: namePart,
             arn: personArn,
@@ -697,10 +745,16 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
             ROLE_PATTERNS.some((role) => role.regex.test(roleLabel)) ||
             isPlausiblePersonName(roleLabel));
         if (hasValidContactLabel) {
-          seq += 1;
+          const cleanNameOrRole = roleLabel.slice(0, 120);
           contacts.push({
-            id: makeId('contact', seq),
-            nameOrRole: roleLabel.slice(0, 120),
+            id: makeContentKey(
+              'contact',
+              index.documentId,
+              page.pageNumber,
+              [cleanNameOrRole, nonEmergencyPhones[0]],
+              seenKeys,
+            ),
+            nameOrRole: cleanNameOrRole,
             number: nonEmergencyPhones[0],
             whenToUse: isAtsb ? 'Aviation incident / accident reporting (not an emergency dialler)' : '',
             hours: /\b24\s*\/\s*7\b|24\s+hours/i.test(line) ? '24/7' : '',
@@ -723,10 +777,16 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
           /\b((?:[A-Z]{2,8}\s+)?(?:Duty\s+Officer|State\s+Operations\s+Centre|Operations\s+Centre|Air\s+Desk|Chief\s+Remote\s+Pilot))\b/i,
         );
         if (roleMatch && !contacts.some((c) => c.nameOrRole.toLowerCase() === roleMatch[1].toLowerCase())) {
-          seq += 1;
+          const cleanNameOrRole = roleMatch[1].trim();
           contacts.push({
-            id: makeId('contact', seq),
-            nameOrRole: roleMatch[1].trim(),
+            id: makeContentKey(
+              'contact',
+              index.documentId,
+              page.pageNumber,
+              [cleanNameOrRole, 'Number not found'],
+              seenKeys,
+            ),
+            nameOrRole: cleanNameOrRole,
             number: 'Number not found',
             whenToUse: 'Referenced in manual without a phone number',
             hours: '',
@@ -743,7 +803,7 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
     }
   }
 
-  const extractedRequirements = extractRequirements(index);
+  const extractedRequirements = extractRequirements(index, seenKeys);
   requirements.push(...extractedRequirements.requirements);
   if (extractedRequirements.totalRequirementsFound > 120) {
     warnings.push(
@@ -752,9 +812,14 @@ export function extractReocFromManual(index: ManualAnalysisIndex): ReocExtractio
   }
   // Trading name disagreement across pages
   if (tradingNamesFound.length > 1) {
-    seq += 1;
     disagreements.push({
-      id: makeId('trading', seq),
+      id: makeContentKey(
+        'disagree',
+        index.documentId,
+        tradingNamesFound[0].page,
+        ['Trading name differs across pages', tradingNamesFound[0].value, tradingNamesFound[1].value],
+        seenKeys,
+      ),
       topic: 'Trading name differs across pages',
       firstStatement: tradingNamesFound[0].value,
       firstSource: `${index.metadata.manualTitle} (p. ${tradingNamesFound[0].page ?? '?'})`,

@@ -1,7 +1,7 @@
 kind = "mobile"
 previewPath = "/"
 title = "Aviate.Navigate.Communicate (ANC UAV)"
-description = "An offline-first Australian RPAS field app for iPhone and iPad, starting with an NSW RFS content pack and a path to agency-neutral document imports."
+description = "An offline-first Australian RPAS field app for iPhone and iPad with Recreational CASA basics, a Demo ReOC example, and operator-configured manuals and profiles."
 version = "1.0.0"
 id = "artifacts/anc-uav"
 router = "expo-domain"

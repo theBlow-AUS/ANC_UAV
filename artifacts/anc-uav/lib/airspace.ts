@@ -1,7 +1,6 @@
 /**
- * UNVERIFIED reference comparisons only. These compare an entered number against
- * candidate figures transcribed from the supplied QRG mockup. They never produce a
- * clearance, a safe/clear verdict, a mandatory-broadcast determination or a go/no-go.
+ * Reference number comparisons only. These never produce an airspace clearance,
+ * a safe/clear verdict, a mandatory-broadcast determination, or a go/no-go.
  */
 export type AeroType = 'tower' | 'unc';
 export type Tone = 'info' | 'warn';
@@ -17,33 +16,27 @@ export function aerodromeComparison(type: AeroType, km: number): Comparison {
   return {
     tone: within ? 'warn' : 'info',
     glyph: within ? '▲' : '●',
-    title: within ? 'Inside mockup figure' : 'Beyond mockup figure',
-    text: `${km.toFixed(2)} km is ${within ? 'within' : 'beyond'} the unverified QRG mockup figure of ${label}. This is a number comparison only, not a clearance or broadcast determination. Confirm with current charts, NOTAMs, ERSA and approved procedures.`,
+    title: within ? 'Within reference distance' : 'Beyond reference distance',
+    text: `${km.toFixed(2)} km is ${within ? 'within' : 'beyond'} the general reference distance of ${label}. This is a number comparison only, not an airspace clearance or broadcast determination. Confirm with a CASA-verified drone safety app, current charts, NOTAMs, ERSA and your approved procedures.`,
     script: within ? (type === 'tower' ? 'twr' : 'ctaf') : null,
   };
 }
 
-/** Aircraft figures from the mockup. Model-specific and unverified; not universal limits. */
-export const WIND_REF_MS = 12;
-export const TEMP_REF_C: [number, number] = [-20, 50];
-export const CHARGE_REF_C = 40;
-
-export function windComparison(ms: number): Comparison {
-  const kmh = (ms * 3.6).toFixed(1);
-  const over = ms > WIND_REF_MS;
+/**
+ * Compares a user-entered current wind speed against the user-entered aircraft wind limit.
+ * Never assumes a hardcoded aircraft model limit or produces a go/no-go clearance.
+ */
+export function windCheckComparison(aircraftLimitMs: number, currentWindMs: number): Comparison {
+  const currentKmh = (currentWindMs * 3.6).toFixed(1);
+  const currentKt = (currentWindMs * 1.94384).toFixed(1);
+  const limitKmh = (aircraftLimitMs * 3.6).toFixed(1);
+  const over = currentWindMs > aircraftLimitMs;
+  const equal = Math.abs(currentWindMs - aircraftLimitMs) < 0.001;
   return {
-    tone: over ? 'warn' : 'info', glyph: over ? '▲' : '●', script: null,
-    title: over ? 'Above mockup figure' : 'Not above mockup figure',
-    text: `${ms} m/s (${kmh} km/h) against the unverified ${WIND_REF_MS} m/s figure the mockup lists for one aircraft model. Use the manufacturer limit for your aircraft and approved procedures.`,
-  };
-}
-
-export function tempComparison(c: number): Comparison {
-  const outside = c < TEMP_REF_C[0] || c > TEMP_REF_C[1];
-  const charge = c > CHARGE_REF_C;
-  return {
-    tone: outside || charge ? 'warn' : 'info', glyph: outside || charge ? '▲' : '●', script: null,
-    title: outside ? 'Outside mockup range' : charge ? 'Above mockup charging figure' : 'Inside mockup range',
-    text: `${c} °C against the unverified mockup range of ${TEMP_REF_C[0]} to ${TEMP_REF_C[1]} °C (charging figure ${CHARGE_REF_C} °C). Model-specific; check your aircraft and battery documentation.`,
+    tone: over || equal ? 'warn' : 'info',
+    glyph: over ? '▲' : '●',
+    script: null,
+    title: over ? 'Above entered limit' : equal ? 'At entered limit' : 'Below entered limit',
+    text: `Current wind ${currentWindMs} m/s (${currentKmh} km/h · ${currentKt} kt) compared against your entered aircraft limit of ${aircraftLimitMs} m/s (${limitKmh} km/h). Number comparison only — allow for gusts, altitude wind, and manufacturer/operator limits.`,
   };
 }
