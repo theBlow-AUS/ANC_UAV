@@ -6,6 +6,7 @@ import { useAppData } from '../context/AppDataContext';
 import { loadManualAnalysisIndex } from '../lib/manual-analysis-storage';
 import { searchManualIndex } from '../lib/manual-analysis-model';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 
 type SearchResult = ReturnType<typeof searchManualIndex>[number] & {
   documentId: string;
@@ -14,6 +15,7 @@ type SearchResult = ReturnType<typeof searchManualIndex>[number] & {
 export default function ManualSearchScreen() {
   const { hydrated, localDocuments } = useAppData();
   const colors = useColors();
+  const ui = useUi();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [indexErrors, setIndexErrors] = useState<Array<{ documentId: string; error: string }>>([]);
@@ -114,7 +116,7 @@ export default function ManualSearchScreen() {
           autoCorrect={false}
           testID="manual-search-query"
         />
-        <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+        <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
           A result must contain every search term on the same extracted page.
         </Text>
       </Panel>
@@ -147,13 +149,13 @@ export default function ManualSearchScreen() {
           <Panel>
             <View style={{ gap: 5 }}>
               <Badge tone="warning">UNVERIFIED SOURCE</Badge>
-              <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 15 }}>
+              <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(15) }}>
                 {result.documentTitle}
               </Text>
-              <Text style={{ color: colors.mutedForeground, fontWeight: '700', fontSize: 12 }}>
+              <Text style={{ color: colors.mutedForeground, fontWeight: '700', fontSize: ui.fs(14) }}>
                 {result.operatorName}{result.reocLabel ? ` · ${result.reocLabel}` : ''} · {result.sourceReference}
               </Text>
-              <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 21 }}>
+              <Text selectable style={{ color: colors.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(21) }}>
                 {result.excerpt}
               </Text>
             </View>
@@ -174,7 +176,7 @@ export default function ManualSearchScreen() {
         </Callout>
       ) : null}
       <Panel>
-        <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+        <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
           Extracted text and indexes are ordinary app-local files. They may be included in device backups and are removed with the source file from the Library.
         </Text>
       </Panel>

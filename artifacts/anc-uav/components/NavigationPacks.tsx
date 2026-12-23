@@ -3,6 +3,7 @@ import { Alert, Text } from 'react-native';
 import { useNavigation } from '../context/NavigationContext';
 import type { NavigationPack, Provenance } from '../data/navigation-pack';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { pickNavigationPack } from '../lib/navigation-storage';
 import { sourceStatus } from '../lib/navigation';
 import { ActionButton, Badge, Callout, Panel, SectionHeading } from './FieldKit';
@@ -10,7 +11,8 @@ import { OPENAIP_PACK_ID } from '../lib/openaip-data';
 
 export function SourceDetails({ source, utc }: { source: Provenance; utc: string }) {
   const colors = useColors();
-  return <Text selectable style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+  const ui = useUi();
+  return <Text selectable style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
     {source.publisher} · {source.edition}{'\n'}
     {sourceStatus(source, utc)} · {source.effectiveFrom ?? 'unknown start'} → {source.effectiveTo ?? 'unknown end'}{'\n'}
     Retrieved: {source.retrievedAt}{'\n'}
@@ -22,6 +24,7 @@ export function SourceDetails({ source, utc }: { source: Provenance; utc: string
 export function NavigationPacks() {
   const { packs, active, ready, busy, error, query, install, select, remove, canReset, resetUnreadable } = useNavigation();
   const colors = useColors();
+  const ui = useUi();
   const [pending, setPending] = useState<NavigationPack | null>(null);
   const [picking, setPicking] = useState(false);
   const [message, setMessage] = useState('');
@@ -33,7 +36,7 @@ export function NavigationPacks() {
     <SectionHeading title="On-device navigation packs" detail="Local JSON imports and installed reference sources. Optional OpenAIP downloads are managed separately on Map." />
     {error || message ? <Callout title="Navigation storage notice">{message || error}</Callout> : null}
     {canReset ? <Panel>
-      <Text style={{ color: colors.destructive, fontSize: 13 }}>
+      <Text style={{ color: colors.destructive, fontSize: ui.fs(14) }}>
         Recovery requires deleting the unreadable navigation store, then importing your original pack files again. Agency content, documents and incident assignments are not affected.
       </Text>
       <ActionButton label="Reset unreadable navigation storage" secondary disabled={busy} onPress={() => Alert.alert(
@@ -45,17 +48,17 @@ export function NavigationPacks() {
     {!ready ? <Callout title="Loading local packs">Aviation lookup is unavailable until device storage has been read.</Callout> : null}
     <Panel>
       <Badge tone="warning">REFERENCE / IMPORTED DATA — NOT APPROVED</Badge>
-      <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
         {active.name} is the displayed map. Nearby places and frequency lookup search every installed pack, not only this map. Imported claims of completeness or approval are not independently verified.
       </Text>
       {packs.filter(pack => pack.land.length > 0 || pack.places.length > 0).map(pack => <ActionButton key={pack.id} label={`${active.id === pack.id ? 'Selected: ' : 'Show: '}${pack.name}`}
         secondary={active.id !== pack.id} disabled={!ready || busy || !!pending}
         onPress={() => void perform(() => select(pack.id))} testID={`select-nav-${pack.id}`} />)}
-      {packs.filter(pack => pack.land.length === 0 && pack.places.length === 0).map(pack => <Text key={pack.id} style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+      {packs.filter(pack => pack.land.length === 0 && pack.places.length === 0).map(pack => <Text key={pack.id} style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
         {pack.name} · {pack.coverage.frequencies.toUpperCase()} frequencies · reference only{'\n'}{pack.coverage.notes}
       </Text>)}
       <SourceDetails source={active.provenance} utc={query.utc} />
-      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>{active.coverage.notes}</Text>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>{active.coverage.notes}</Text>
       <ActionButton label="Import navigation pack" icon="download" disabled={!ready || busy || picking || !!pending}
         testID="import-navigation-pack" onPress={() => {
           setPicking(true);
@@ -71,7 +74,7 @@ export function NavigationPacks() {
       <Badge tone="warning">REVIEW BEFORE SAVING</Badge>
       <Text style={{ color: colors.foreground, fontWeight: '700' }}>{pending.name} · {pending.places.length} places · {pending.frequencies.length} frequencies</Text>
       <SourceDetails source={pending.provenance} utc={query.utc} />
-      <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
         Confirm you hold rights for offline storage and this intended use. A filename or provider account is not permission. This assertion does not verify the licence or approve the data.
         {packs.some(p => p.id === pending.id) ? ' Saving will replace the installed pack with this same identifier.' : ''}
       </Text>

@@ -3,12 +3,14 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { router } from 'expo-router';
-import { Children, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import { Children, useEffect, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -39,10 +41,12 @@ export function FixedBackBar({
   title,
   showTitle = false,
   onBack,
+  showDismissKeyboard = false,
 }: {
   title?: string;
   showTitle?: boolean;
   onBack?: () => void;
+  showDismissKeyboard?: boolean;
 }) {
   const c = useColors();
   const ui = useUi();
@@ -109,6 +113,31 @@ export function FixedBackBar({
           >
             {title}
           </Text>
+        ) : (
+          <View style={{ flex: 1 }} />
+        )}
+        {showDismissKeyboard ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide keyboard"
+            testID="dismiss-keyboard-button"
+            onPress={() => Keyboard.dismiss()}
+            style={({ pressed }) => ({
+              minHeight: 48,
+              minWidth: 48,
+              paddingHorizontal: 12,
+              justifyContent: 'center',
+              alignItems: 'center',
+              borderWidth: 2,
+              borderColor: c.ink,
+              backgroundColor: c.card,
+              opacity: pressed ? 0.72 : 1,
+            })}
+          >
+            <Text style={{ color: c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(15), textTransform: 'uppercase' }}>
+              Done
+            </Text>
+          </Pressable>
         ) : null}
       </View>
     </View>
@@ -123,6 +152,7 @@ export function Screen({
   onBack,
   footer,
   scrollRef,
+  narrow = false,
   children,
 }: {
   title: string;
@@ -132,81 +162,122 @@ export function Screen({
   onBack?: () => void;
   footer?: ReactNode;
   scrollRef?: RefObject<any>;
+  narrow?: boolean;
   children: ReactNode;
 }) {
   const c = useColors();
   const ui = useUi();
   const insets = useSafeAreaInsets();
   const [showCompactTitle, setShowCompactTitle] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const past = e.nativeEvent.contentOffset.y > 56;
     setShowCompactTitle((prev) => (prev === past ? prev : past));
   };
 
-  const scroll = (
-    <KeyboardAwareScrollViewCompat
+  const contentMaxWidth = narrow ? 760 : 1100;
+  const scrollBody = (
+    <View style={{ width: '100%', maxWidth: contentMaxWidth }}>
+      <View style={s.headingRow}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Image
+              source={require('../assets/images/icon.png')}
+              accessibilityLabel="Aviate.Navigate.Communicate logo"
+              style={{ width: 28, height: 28 }}
+              resizeMode="contain"
+            />
+            <Text style={[s.eyebrow, { color: c.mutedForeground, fontSize: ui.fs(14) }]}>
+              {eyebrow ?? 'ANC UAV'}
+            </Text>
+          </View>
+          <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 48 : 38), lineHeight: Math.ceil(ui.fs(ui.tablet ? 48 : 38) * 1.15) }]}>{title}</Text>
+          {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{subtitle}</Text> : null}
+        </View>
+      </View>
+      {children}
+    </View>
+  );
+
+  const scrollContentStyle = {
+    paddingTop: back ? 14 : Platform.OS === 'web' ? Math.max(18, insets.top + 12) : insets.top + 12,
+    paddingBottom: footer ? 20 : Platform.OS === 'web' ? 28 : Math.max(24, insets.bottom + 12),
+    paddingHorizontal: ui.tablet ? 28 : 14,
+    alignItems: 'center' as const,
+  };
+
+  // B5: Avoid double keyboard shifting on iOS: when footer is present, KeyboardAvoidingView owns keyboard avoidance
+  // and wraps a plain ScrollView; when no footer is present, KeyboardAwareScrollViewCompat handles it alone.
+  const scroll = footer ? (
+    <ScrollView
       ref={scrollRef}
       style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{
-        paddingTop: back ? 14 : Platform.OS === 'web' ? Math.max(18, insets.top + 12) : insets.top + 12,
-        paddingBottom: footer ? 20 : Platform.OS === 'web' ? 28 : Math.max(24, insets.bottom + 12),
-        paddingHorizontal: ui.tablet ? 28 : 14,
-        alignItems: 'center',
-      }}
-      bottomOffset={24}
+      contentContainerStyle={scrollContentStyle}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       onScroll={back ? handleScroll : undefined}
       scrollEventThrottle={16}
     >
-      <View style={{ width: '100%', maxWidth: 1100 }}>
-        <View style={s.headingRow}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Image
-                source={require('../assets/images/icon.png')}
-                accessibilityLabel="Aviate.Navigate.Communicate logo"
-                style={{ width: 28, height: 28 }}
-                resizeMode="contain"
-              />
-              <Text style={[s.eyebrow, { color: c.mutedForeground, fontSize: ui.fs(14) }]}>
-                {eyebrow ?? 'ANC UAV'}
-              </Text>
-            </View>
-            <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 48 : 38), lineHeight: Math.ceil(ui.fs(ui.tablet ? 48 : 38) * 1.15) }]}>{title}</Text>
-            {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{subtitle}</Text> : null}
-          </View>
-        </View>
-        {children}
-      </View>
+      {scrollBody}
+    </ScrollView>
+  ) : (
+    <KeyboardAwareScrollViewCompat
+      ref={scrollRef}
+      style={{ flex: 1, backgroundColor: c.background }}
+      contentContainerStyle={scrollContentStyle}
+      bottomOffset={24}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      onScroll={back ? handleScroll : undefined}
+      scrollEventThrottle={16}
+    >
+      {scrollBody}
     </KeyboardAwareScrollViewCompat>
   );
 
   if (!back && !footer) return scroll;
+
+  if (!footer) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.background }}>
+        {back ? <FixedBackBar title={title} showTitle={showCompactTitle} onBack={onBack} showDismissKeyboard={keyboardVisible} /> : null}
+        {scroll}
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: c.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {back ? <FixedBackBar title={title} showTitle={showCompactTitle} onBack={onBack} /> : null}
+      {back ? <FixedBackBar title={title} showTitle={showCompactTitle} onBack={onBack} showDismissKeyboard={keyboardVisible} /> : null}
       {scroll}
-      {footer ? (
-        <View
-          testID="fixed-bottom-bar"
-          style={{
-            backgroundColor: c.background,
-            borderTopWidth: 3,
-            borderTopColor: c.ink,
-            paddingTop: 10,
-            paddingBottom: Platform.OS === 'web' ? 12 : Math.max(10, insets.bottom),
-            paddingHorizontal: ui.tablet ? 28 : 14,
-            alignItems: 'center',
-          }}
-        >
-          <View style={{ width: '100%', maxWidth: 1100 }}>{footer}</View>
-        </View>
-      ) : null}
+      <View
+        testID="fixed-bottom-bar"
+        style={{
+          backgroundColor: c.background,
+          borderTopWidth: 3,
+          borderTopColor: c.ink,
+          paddingTop: 10,
+          paddingBottom: Platform.OS === 'web' ? 12 : Math.max(10, insets.bottom),
+          paddingHorizontal: ui.tablet ? 28 : 14,
+          alignItems: 'center',
+        }}
+      >
+        <View style={{ width: '100%', maxWidth: contentMaxWidth }}>{footer}</View>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -251,6 +322,8 @@ export function CheckRow({
       onPress={onPress}
       accessibilityRole={isRadio ? 'radio' : 'checkbox'}
       accessibilityState={{ checked, disabled }}
+      aria-checked={checked}
+      aria-disabled={disabled}
       accessibilityLabel={detail ? `${label}. ${detail}` : label}
       style={({ pressed }) => ({
         minHeight: 56,

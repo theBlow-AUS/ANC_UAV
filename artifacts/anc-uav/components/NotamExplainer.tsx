@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, SectionHeading, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { explainNotam, type NotamExplanation } from '../lib/notam-explainer';
 import { toolSessionStore, useToolSession } from '../lib/tool-session-store';
 
@@ -9,6 +10,7 @@ const MAX_NOTAM_LENGTH = 12_000;
 
 export function NotamExplainer({ embedded = false }: { embedded?: boolean }) {
   const colors = useColors();
+  const ui = useUi();
   const { notamInput: draft } = useToolSession();
   const [result, setResult] = useState<NotamExplanation | null>(null);
   const [error, setError] = useState('');
@@ -46,7 +48,7 @@ export function NotamExplainer({ embedded = false }: { embedded?: boolean }) {
         maxLength={MAX_NOTAM_LENGTH}
         autoCapitalize="characters"
         textAlignVertical="top"
-        style={{ minHeight: 150, paddingTop: 12, fontSize: 15, lineHeight: 21, fontWeight: '500' }}
+        style={{ minHeight: 150, paddingTop: 12, fontSize: ui.fs(15), lineHeight: ui.fs(21), fontWeight: '500' }}
         testID="notam-input"
       />
       <ActionButton
@@ -66,28 +68,28 @@ export function NotamExplainer({ embedded = false }: { embedded?: boolean }) {
             <Panel>
               <Badge tone="warning">{`${result.warnings.length} LIMITATION${result.warnings.length === 1 ? '' : 'S'} · REVIEW`}</Badge>
               {result.warnings.map((warning, index) => (
-                <Text key={`${index}-${warning}`} style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>{warning}</Text>
+                <Text key={`${index}-${warning}`} style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>{warning}</Text>
               ))}
             </Panel>
           ) : null}
           {result.items.map((item, index) => (
             <Panel key={`${item.label}-${index}`}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                <Text style={{ flex: 1, color: colors.foreground, fontSize: 15, fontWeight: '700' }}>{item.label}</Text>
+                <Text style={{ flex: 1, color: colors.foreground, fontSize: ui.fs(15), fontWeight: '700' }}>{item.label}</Text>
                 <Badge tone={item.interpreted ? 'muted' : 'warning'}>{item.interpreted ? 'LIMITED PARSE' : 'AS WRITTEN'}</Badge>
               </View>
-              <Text selectable style={{ color: colors.foreground, fontSize: 15, lineHeight: 21, fontWeight: '600' }}>{item.value}</Text>
-              {item.explanation ? <Text selectable style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>{item.explanation}</Text> : null}
+              <Text selectable style={{ color: colors.foreground, fontSize: ui.fs(15), lineHeight: ui.fs(21), fontWeight: '600' }}>{item.value}</Text>
+              {item.explanation ? <Text selectable style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>{item.explanation}</Text> : null}
             </Panel>
           ))}
           {result.expansions.length ? (
-            <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17, marginBottom: 8 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19), marginBottom: 8 }}>
               Limited glossary used: {result.expansions.join(' · ')}
             </Text>
           ) : null}
           <Panel>
             <SectionHeading title="Original NOTAM" detail="Kept unchanged for comparison" />
-            <Text selectable style={{ color: colors.foreground, fontFamily: 'monospace', fontSize: 13, lineHeight: 19 }}>{result.original}</Text>
+            <Text selectable style={{ color: colors.foreground, fontFamily: 'monospace', fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>{result.original}</Text>
           </Panel>
         </View>
       ) : null}

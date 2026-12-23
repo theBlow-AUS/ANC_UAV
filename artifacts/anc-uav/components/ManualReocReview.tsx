@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, CheckRow, Panel, SectionHeading, TextField } from '@/components/FieldKit';
 import type { ManualAnalysisIndex } from '@/data/types';
 import { useColors } from '@/hooks/useColors';
+import { useUi } from '@/hooks/useUi';
 import {
   buildReocRecordFromExtraction,
   extractReocFromManual,
@@ -47,6 +48,7 @@ export function ManualReocReview({
   defaultReocLabel: string;
 }) {
   const colors = useColors();
+  const ui = useUi();
   const [open, setOpen] = useState(false);
   const [reocLabel, setReocLabel] = useState(defaultReocLabel);
   const [decisions, setDecisions] = useState<ReocReviewDecisions>(() => emptyReocReviewDecisions());
@@ -196,11 +198,11 @@ export function ManualReocReview({
               maxLength={80}
             />
 
-            <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+            <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
               {`Found: ${extraction.keyPeople.length} key people · ${extraction.contacts.length} contacts · ${extraction.approvals.length} CASA instruments · ${extraction.totalRequirementsFound} requirements across ${extraction.requirementsBySection.length} section(s)`}
             </Text>
             {progress ? (
-              <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                 {`Decisions saved on device: ${progress.totalIncluded} included · ${progress.totalSkipped} skipped · ${progress.totalNotReviewed} Not reviewed`}
               </Text>
             ) : null}
@@ -215,31 +217,31 @@ export function ManualReocReview({
                 }}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                     Organisation & ReOC identity
                   </Text>
                   <Badge tone={decisions.identity ? 'good' : 'warning'}>
                     {statusBadgeLabel(decisions.identity)}
                   </Badge>
                 </View>
-                <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                   Operating agency: {extraction.operatingAgency || 'Not stated'}
                 </Text>
-                <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                   ReOC holder: {extraction.reocHolder || 'Not stated'}
                 </Text>
                 {extraction.identity.reocNumber ? (
-                  <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                     ReOC number: {extraction.identity.reocNumber}
                     {extraction.identity.reocRevision ? ` · Rev ${extraction.identity.reocRevision}` : ''}
                   </Text>
                 ) : null}
                 {extraction.identity.arn ? (
-                  <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                     ARN: {extraction.identity.arn}
                   </Text>
                 ) : null}
-                <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                   {extraction.identity.sourceDocument}
                   {extraction.identity.sourcePage ? ` · p. ${extraction.identity.sourcePage}` : ''}
                 </Text>
@@ -252,7 +254,7 @@ export function ManualReocReview({
 
             {extraction.keyPeople.length > 0 ? (
               <View style={{ gap: 8 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   Review key people one by one ({extraction.keyPeople.length})
                 </Text>
                 <ActionButton
@@ -278,7 +280,7 @@ export function ManualReocReview({
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {person.position}: {person.name}
                         </Text>
                         <Badge tone={decision ? 'good' : 'warning'}>
@@ -286,13 +288,13 @@ export function ManualReocReview({
                         </Badge>
                       </View>
                       {person.arn || person.dateApproved ? (
-                        <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                        <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                           {[person.arn ? `ARN ${person.arn}` : '', person.dateApproved ? `Date ${person.dateApproved}` : '']
                             .filter(Boolean)
                             .join(' · ')}
                         </Text>
                       ) : null}
-                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                         {person.sourceDocument}{person.sourcePage ? ` · p. ${person.sourcePage}` : ''}
                       </Text>
                       <DecisionRow
@@ -312,7 +314,7 @@ export function ManualReocReview({
 
             {extraction.contacts.length > 0 ? (
               <View style={{ gap: 8 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   Review extracted contacts one by one (000 excluded)
                 </Text>
                 <ActionButton
@@ -338,7 +340,7 @@ export function ManualReocReview({
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {contact.nameOrRole} — {contact.number}
                         </Text>
                         <Badge tone={decision ? 'good' : 'warning'}>
@@ -346,7 +348,7 @@ export function ManualReocReview({
                         </Badge>
                       </View>
                       {contact.isReportingContact ? <Badge>REPORTING</Badge> : null}
-                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                         {contact.sourceDocument}{contact.sourcePage ? ` · p. ${contact.sourcePage}` : ''}
                       </Text>
                       <DecisionRow
@@ -366,7 +368,7 @@ export function ManualReocReview({
 
             {extraction.approvals.length > 0 ? (
               <View style={{ gap: 8 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   Review CASA instruments one by one (saved unconfirmed)
                 </Text>
                 <ActionButton
@@ -393,7 +395,7 @@ export function ManualReocReview({
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {approval.instrumentNumber}
                           {approval.revision ? ` · Rev ${approval.revision}` : ' · Revision check'}
                         </Text>
@@ -402,13 +404,13 @@ export function ManualReocReview({
                           {statusBadgeLabel(decision)}
                         </Badge>
                       </View>
-                      <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                      <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                         Holder: {approval.holder || 'Not stated (check)'}
                       </Text>
-                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                         Start: {approval.startDate || 'Check'} · Expiry: {approval.expiryDate || 'Check'} ({expiry.state === 'unknown' ? 'Expiry not readable: check' : expiry.message})
                       </Text>
-                      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                         {approval.conditions.length} Schedule 1 condition(s) · {approval.approvedAircraft.length} approved aircraft · {approval.sourceDocument}{approval.sourcePage ? ` · p. ${approval.sourcePage}` : ''}
                       </Text>
                       <DecisionRow
@@ -428,7 +430,7 @@ export function ManualReocReview({
 
             {extraction.listedApprovalsInManual.length > 0 ? (
               <View style={{ gap: 8 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   Review operations listed in manual text
                 </Text>
                 <ActionButton
@@ -454,7 +456,7 @@ export function ManualReocReview({
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {operation} listed in manual (does not confirm CASA approval)
                         </Text>
                         <Badge tone={decision ? 'good' : 'warning'}>
@@ -478,7 +480,7 @@ export function ManualReocReview({
 
             {extraction.requirementsBySection.length > 0 ? (
               <View style={{ gap: 10 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   {`Requirements by section (${extraction.totalRequirementsFound} found — optional to finish now)`}
                 </Text>
                 {extraction.requirementsBySection.map((sectionGroup) => {
@@ -488,7 +490,7 @@ export function ManualReocReview({
                   return (
                     <View key={sectionGroup.section} style={{ gap: 8 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {`${sectionGroup.section} (${sectionGroup.count} · ${sectionNotReviewed} Not reviewed)`}
                         </Text>
                       </View>
@@ -519,17 +521,17 @@ export function ManualReocReview({
                             }}
                           >
                             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                              <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '800', flex: 1 }}>
+                              <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                                 {requirement.operation} · {requirement.group}
                               </Text>
                               <Badge tone={decision ? 'good' : 'warning'}>
                                 {statusBadgeLabel(decision)}
                               </Badge>
                             </View>
-                            <Text style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>
+                            <Text style={{ color: colors.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
                               {requirement.exactWording}
                             </Text>
-                            <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                            <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                               {requirement.sourceDocument}{requirement.sourcePage ? ` · p. ${requirement.sourcePage}` : ''}
                             </Text>
                             <DecisionRow
@@ -552,7 +554,7 @@ export function ManualReocReview({
 
             {extraction.disagreements.length > 0 ? (
               <View style={{ gap: 8 }}>
-                <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
                   Review document disagreements one by one
                 </Text>
                 <ActionButton
@@ -578,17 +580,17 @@ export function ManualReocReview({
                       }}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                        <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                        <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                           {item.topic}
                         </Text>
                         <Badge tone={decision ? 'good' : 'warning'}>
                           {statusBadgeLabel(decision)}
                         </Badge>
                       </View>
-                      <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                      <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                         {item.firstSource}: {item.firstStatement}
                       </Text>
-                      <Text style={{ color: colors.foreground, fontSize: 13 }}>
+                      <Text style={{ color: colors.foreground, fontSize: ui.fs(14) }}>
                         {item.secondSource}: {item.secondStatement}
                       </Text>
                       <DecisionRow

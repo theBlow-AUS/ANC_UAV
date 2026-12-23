@@ -5,9 +5,11 @@ import { CautionBar } from '@/components/CautionBar';
 import { DemoBanner } from '@/components/SourceChooser';
 import { GENERAL_REFERENCE_SECTIONS } from '@/data/general-reference';
 import { useColors } from '@/hooks/useColors';
+import { useUi } from '@/hooks/useUi';
 
 export default function QuickReferenceScreen() {
   const colors = useColors();
+  const ui = useUi();
 
   return (
     <Screen
@@ -34,11 +36,11 @@ export default function QuickReferenceScreen() {
           <Panel>
             {section.entries.map(([label, value]) => (
               <View key={label} style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                <Text style={{ flex: 1, fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>{label}</Text>
-                <Text style={{ flex: 1.1, fontSize: 14, lineHeight: 19, fontWeight: '700', textAlign: 'right', color: colors.foreground }}>{value}</Text>
+                <Text style={{ flex: 1, fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>{label}</Text>
+                <Text style={{ flex: 1.1, fontSize: ui.fs(14), lineHeight: ui.fs(19), fontWeight: '700', textAlign: 'right', color: colors.foreground }}>{value}</Text>
               </View>
             ))}
-            <Text style={{ fontSize: 12, lineHeight: 17, color: colors.mutedForeground }}>{section.source}</Text>
+            <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>{section.source}</Text>
           </Panel>
         </View>
       ))}

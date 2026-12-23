@@ -16,7 +16,7 @@ const colors = {
     tint: '#FFB400', primary: '#FFB400', primaryForeground: '#0A0A08', secondary: '#23252B', secondaryForeground: '#F4F1E8',
     muted: '#15161A', mutedForeground: '#A9A79D', accent: '#FFB400', accentForeground: '#0A0A08',
     destructive: '#FF4A3D', destructiveForeground: '#0A0A08', go: '#2BE06E', goForeground: '#0A0A08',
-    border: '#3A3C44', input: '#F4F1E8', ink: '#F4F1E8',
+    border: '#686B78', input: '#F4F1E8', ink: '#F4F1E8',
   },
   radius: 0,
 };

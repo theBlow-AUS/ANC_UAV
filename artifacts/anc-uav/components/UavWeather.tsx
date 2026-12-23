@@ -7,6 +7,7 @@ import { useNavigation } from '../context/NavigationContext';
 import { Accordion } from './Accordion';
 import { ActionButton, Badge, Callout, CheckRow, Panel, SectionHeading } from './FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import {
   formatPositionSummary,
   isPositionOld,
@@ -23,6 +24,7 @@ function formatTime(iso: string) {
 
 export function UavWeather() {
   const c = useColors();
+  const ui = useUi();
   const { sharedPosition, setSharedPosition } = useNavigation();
   const [snapshot, setSnapshot] = useState<WeatherSnapshot | null>(null);
   const [accepted, setAccepted] = useState(false);
@@ -166,8 +168,8 @@ export function UavWeather() {
   const posSummary = sharedPosition ? formatPositionSummary(sharedPosition, now) : null;
   const hours = snapshot ? weatherHoursNow(snapshot, now) : [];
   const current = hours.find(hour => Date.parse(hour.time) <= now);
-  const body = { color: c.foreground, fontSize: 14, lineHeight: 21 };
-  const small = { color: c.mutedForeground, fontSize: 14, lineHeight: 20 };
+  const body = { color: c.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(21) };
+  const small = { color: c.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(20) };
 
   return <View>
     <SectionHeading title="Local UAV weather" detail="Model forecast · surface to 120 m (~394 ft)" />
@@ -175,7 +177,7 @@ export function UavWeather() {
       400 ft is about 122 m. Wind may vary with terrain, buildings and height. No flight-suitability verdict is given. Check official warnings, aviation weather, your aircraft limits and actual conditions.
     </Callout>
     <Panel>
-      <Text style={{ color: c.foreground, fontSize: 14, fontWeight: '700' }}>
+      <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700' }}>
         {!posSummary
           ? 'Shared position: Not set. Tap Update position or Refresh forecast to request a one-time GPS fix.'
           : posSummary.old
@@ -193,7 +195,7 @@ export function UavWeather() {
       {snapshot ? <Badge tone="warning">{weatherAge(snapshot, now)}</Badge> : null}
       {snapshot ? <Text style={small}>Saved requested area: {snapshot.latitude.toFixed(3)}, {snapshot.longitude.toFixed(3)} · not live GPS.</Text> : null}
       {current ? <>
-        <Text style={{ color: c.foreground, fontSize: 16, fontWeight: '700' }}>Model hour · {formatTime(current.time)}</Text>
+        <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '700' }}>Model hour · {formatTime(current.time)}</Text>
         <Text style={body}>
           10 m wind: {windUnits(current.wind_speed_10m)}{current.wind_direction_10m != null ? ` from ${Math.round(current.wind_direction_10m)}°` : ''}{'\n'}
           Surface gusts: {windUnits(current.wind_gusts_10m)}{'\n'}
@@ -209,7 +211,7 @@ export function UavWeather() {
           </Text>)}
         </Accordion>
       </> : <Text style={small}>{snapshot ? 'Saved forecast has no current or upcoming hours left. Refresh when online.' : 'No saved weather yet. Nothing is sent until you accept non-commercial terms and tap Refresh forecast.'}</Text>}
-      {error ? <Text accessibilityRole="alert" style={{ color: c.destructive, fontSize: 14, fontWeight: '700' }}>{error}</Text> : null}
+      {error ? <Text accessibilityRole="alert" style={{ color: c.destructive, fontSize: ui.fs(14), fontWeight: '700' }}>{error}</Text> : null}
       {permission?.status === 'denied' && !permission.canAskAgain ? <ActionButton label="Open device Settings" icon="settings" secondary onPress={() => void Linking.openSettings()} testID="weather-open-settings" /> : null}
       <CheckRow
         checked={accepted}

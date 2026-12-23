@@ -3,6 +3,7 @@ import { Text, View, StyleSheet } from 'react-native';
 import Svg, { Circle, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
 import type { MapBounds, NavigationPack } from '../data/navigation-pack';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import type { Coordinate } from '../lib/geo';
 import { coordinateToMap, insideBounds, mapToCoordinate } from '../lib/navigation';
 import { ActionButton } from './FieldKit';
@@ -19,6 +20,7 @@ type Props = {
 /** Local schematic fallback for browser previews and native builds without MapLibre. */
 export function ReferenceMap({ pack, origin, destination, onSelect, onBoundsChange, focusBounds, layer = 'openfreemap' }: Props) {
   const colors = useColors();
+  const ui = useUi();
   const { snapshot, visible } = useOpenAip();
   const [width, setWidth] = useState(320);
   const [viewport, setViewport] = useState<MapBounds | null>(null);
@@ -90,13 +92,13 @@ export function ReferenceMap({ pack, origin, destination, onSelect, onBoundsChan
         <SvgText x={8} y={18} fill={colors.foreground} fontSize={12}>N ↑ · WGS84</SvgText>
       </Svg>
     </View>
-    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(12), lineHeight: ui.fs(17) }}>
       {bounds.north.toFixed(4)}° N edge · {bounds.south.toFixed(4)}° S edge · {bounds.west.toFixed(4)}° to {bounds.east.toFixed(4)}°
     </Text>
-    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(12), lineHeight: ui.fs(17) }}>
       Schematic reference only. The selected {layer === 'openfreemap' ? 'OpenStreetMap' : layer === 'topographic' ? 'topographic' : 'satellite'} layer requires an app build with MapLibre; it is unavailable in Expo Go and the browser preview.
     </Text>
-    {snapshot && visible ? <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+    {snapshot && visible ? <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(12), lineHeight: ui.fs(17) }}>
       OpenAIP contributors · 2D reference overlays; altitude/time/NOTAM conditions are not applied. Antimeridian-spanning polygons are not drawn in this flat projection. Tap to inspect sources below; not primary navigation or flight planning.
     </Text> : null}
     <View style={styles.row}>
@@ -110,7 +112,7 @@ export function ReferenceMap({ pack, origin, destination, onSelect, onBoundsChan
       <ActionButton label="South" onPress={() => pan(0, -1)} secondary />
       <ActionButton label="East" onPress={() => pan(1, 0)} secondary />
     </View>
-    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(12), lineHeight: ui.fs(17) }}>
       Flat reference projection; line is a visual connector, not a flight route. Distance and initial true bearing are calculated geodesically. No terrain or obstacle clearance.
     </Text>
   </View>;

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '@/components/FieldKit';
 import { useColors } from '@/hooks/useColors';
+import { useUi } from '@/hooks/useUi';
 import { useAppData } from '@/context/AppDataContext';
 import { deleteImportedFile, pickAndImportContent } from '@/lib/imports';
 import { isDocxFile } from '@/lib/docx-extractor';
@@ -12,6 +13,7 @@ import { deleteManualAnalysisIndex } from '@/lib/manual-analysis-storage';
 
 export default function LibraryScreen() {
   const colors = useColors();
+  const ui = useUi();
   const { packs, activePack, localDocuments, selectPack, addPack, addLocalDocument, removeLocalDocument, removePack } = useAppData();
   const [busy, setBusy] = useState(false);
 
@@ -132,14 +134,14 @@ export default function LibraryScreen() {
               <Panel style={selected ? { borderColor: colors.primary, borderWidth: 2 } : undefined}>
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>{pack.name}</Text>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+                    <Text style={{ fontSize: ui.fs(16), fontWeight: '700', color: colors.foreground }}>{pack.name}</Text>
+                    <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>
                       {pack.issuer} · {pack.jurisdiction.country} · {pack.jurisdiction.region}
                     </Text>
                   </View>
                   <Badge tone={selected ? 'good' : 'warning'}>{selected ? 'ACTIVE' : pack.isBuiltIn ? 'REVIEW' : 'UNVERIFIED'}</Badge>
                 </View>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+                <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
                   Version {pack.version} · {pack.documents.length} source document{pack.documents.length === 1 ? '' : 's'} · {pack.rules.length} reference entr{pack.rules.length === 1 ? 'y' : 'ies'} · {pack.checklists.length} checklist{pack.checklists.length === 1 ? '' : 's'}
                 </Text>
               </Panel>
@@ -162,10 +164,10 @@ export default function LibraryScreen() {
       <Panel>
         <View style={{ gap: 6 }}>
           <Badge tone="muted">GENERAL REFERENCE</Badge>
-          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>
+          <Text style={{ fontSize: ui.fs(15), fontWeight: '700', color: colors.foreground }}>
             Navigation & weather shorthand
           </Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
             Neutral navigation legend, weather abbreviations, and sample radio wording. Import your own operator manuals below for local search and review.
           </Text>
           <ActionButton label="Open Quick Reference" icon="book-open" secondary onPress={() => router.push('/quick-reference')} />
@@ -188,7 +190,7 @@ export default function LibraryScreen() {
           disabled={busy}
           testID="import-local-content"
         />
-        <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
           No account or cloud service is used. Text content, extracted pages, OCR results, and review records stay in app-local files and may be included in device backups. Password-protected PDFs and files over 30 MB are not supported.
         </Text>
         <ActionButton
@@ -207,12 +209,12 @@ export default function LibraryScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Feather name={document.mimeType === 'application/pdf' ? 'file-text' : 'file'} size={19} color={colors.primary} />
               <View style={{ flex: 1, gap: 3 }}>
-                <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>{document.title}</Text>
-                <Text style={{ fontSize: 11, color: colors.mutedForeground }}>{document.fileName}</Text>
+                <Text style={{ fontSize: ui.fs(15), fontWeight: '700', color: colors.foreground }}>{document.title}</Text>
+                <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>{document.fileName}</Text>
               </View>
               <Badge tone="warning">UNVERIFIED</Badge>
             </View>
-            <Text style={{ fontSize: 12, color: colors.mutedForeground }}>
+            <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>
               {document.issuer} · {document.jurisdiction} · stored locally
             </Text>
             <ActionButton
@@ -249,7 +251,7 @@ export default function LibraryScreen() {
         ))
       ) : (
         <Panel>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
             No local manuals or policy files imported.
           </Text>
         </Panel>
@@ -261,21 +263,21 @@ export default function LibraryScreen() {
           {activePack.documents.map((document) => (
             <Panel key={document.id}>
               <Badge tone="warning">UNVERIFIED SOURCE</Badge>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>{document.title}</Text>
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{document.source} · {document.version}</Text>
+              <Text style={{ fontSize: ui.fs(16), fontWeight: '700', color: colors.foreground }}>{document.title}</Text>
+              <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>{document.source} · {document.version}</Text>
               {document.sections.map((section, index) => (
                 <View key={`${document.id}-${index}`} style={{ gap: 5 }}>
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: colors.foreground }}>{section.heading}</Text>
-                  <Text selectable style={{ fontSize: 14, lineHeight: 21, color: colors.foreground }}>{section.body}</Text>
+                  <Text style={{ fontSize: ui.fs(14), fontWeight: '700', color: colors.foreground }}>{section.heading}</Text>
+                  <Text selectable style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.foreground }}>{section.body}</Text>
                 </View>
               ))}
             </Panel>
           ))}
           {activePack.rules.map((rule) => (
             <Panel key={rule.id}>
-              <Text style={{ fontSize: 15, fontWeight: '700', color: colors.foreground }}>{rule.title}</Text>
-              <Text selectable style={{ fontSize: 14, lineHeight: 21, color: colors.foreground }}>{rule.statement}</Text>
-              <Text style={{ fontSize: 12, color: colors.mutedForeground }}>{rule.sourceReference} · unverified</Text>
+              <Text style={{ fontSize: ui.fs(15), fontWeight: '700', color: colors.foreground }}>{rule.title}</Text>
+              <Text selectable style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.foreground }}>{rule.statement}</Text>
+              <Text style={{ fontSize: ui.fs(14), color: colors.mutedForeground }}>{rule.sourceReference} · unverified</Text>
             </Panel>
           ))}
         </>
@@ -283,17 +285,17 @@ export default function LibraryScreen() {
 
       <SectionHeading title="Pack format" detail="Data only; no scripts, plug-ins, or network endpoints." />
       <Panel>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: colors.foreground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(20), color: colors.foreground }}>
           A pack includes its issuer, jurisdiction, version, source note, rights summary, attributed documents, plain-text references, and read-only checklists.
         </Text>
-        <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
           The JSON Schema and an example manifest are in the project’s content-packs folder. The app validates the fields and forces every import into an unverified state.
         </Text>
       </Panel>
 
       <SectionHeading title="Privacy & App Store information" />
       <Panel>
-        <Text style={{ fontSize: 13, lineHeight: 19, color: colors.mutedForeground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
           Review what is stored on this device and what still needs testing before any public release.
         </Text>
         <ActionButton label="View privacy details" icon="shield" secondary onPress={() => router.push('/privacy')} />

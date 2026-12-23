@@ -76,7 +76,7 @@ function RecordButton({ r, selected, onPress }: { r: OpenAipRecord; selected: bo
   const ui = useUi();
   return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${recordTitle(r)}, ${r.kind}`}
     onPress={onPress} testID={`openaip-record-${r.kind}-${r.id}`}
-    style={({ pressed }) => [st.record, { borderColor: selected ? c.signal : c.border, backgroundColor: selected ? c.secondary : 'transparent', opacity: pressed ? 0.7 : 1 }]}>
+    style={({ pressed }) => [st.record, { borderColor: selected ? c.ink : c.border, backgroundColor: selected ? c.secondary : 'transparent', opacity: pressed ? 0.7 : 1 }]}>
     <Feather name={r.kind === 'airport' ? 'map-pin' : 'hexagon'} size={18} color={c.foreground} />
     <View style={{ flex: 1, gap: 2 }}>
       <Text numberOfLines={2} style={{ color: c.foreground, fontWeight: '800', fontSize: ui.fs(15) }}>{recordTitle(r)}</Text>

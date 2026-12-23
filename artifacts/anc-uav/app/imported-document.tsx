@@ -5,6 +5,7 @@ import { Platform, Text, View } from 'react-native';
 import { ActionButton, Callout, Panel, Screen } from '../components/FieldKit';
 import { useAppData } from '../context/AppDataContext';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { isDocxFile } from '../lib/docx-extractor';
 import {
   DOCX_VIEWER_NOTICE,
@@ -17,6 +18,7 @@ export default function ImportedDocumentScreen() {
   const documentId = typeof rawDocumentId === 'string' ? rawDocumentId : '';
   const { localDocuments, hydrated } = useAppData();
   const colors = useColors();
+  const ui = useUi();
   const document = localDocuments.find((item) => item.id === documentId);
   const [loaded, setLoaded] = useState<LoadedLocalDocument | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -81,7 +83,7 @@ export default function ImportedDocumentScreen() {
       ) : null}
       {document && document.mimeType === 'application/pdf' ? (
         <Panel>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.mutedForeground }}>
             PDF pages open in the device preview. Use the local manual engine to extract searchable text and review suggested references.
           </Text>
           <ActionButton
@@ -116,8 +118,8 @@ export default function ImportedDocumentScreen() {
                 if (block.kind === 'list-item') {
                   return (
                     <View key={`li-${index}`} style={{ flexDirection: 'row', gap: 8, paddingLeft: 6 }}>
-                      <Text style={{ fontSize: 14, lineHeight: 22, color: colors.mutedForeground }}>•</Text>
-                      <Text selectable style={{ flex: 1, fontSize: 14, lineHeight: 22, color: colors.foreground }}>
+                      <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(22), color: colors.mutedForeground }}>•</Text>
+                      <Text selectable style={{ flex: 1, fontSize: ui.fs(14), lineHeight: ui.fs(22), color: colors.foreground }}>
                         {block.text}
                       </Text>
                     </View>
@@ -143,7 +145,7 @@ export default function ImportedDocumentScreen() {
                           style={{
                             flexGrow: 1,
                             minWidth: 96,
-                            fontSize: 13,
+                            fontSize: ui.fs(14),
                             lineHeight: 19,
                             color: colors.foreground,
                           }}
@@ -158,7 +160,7 @@ export default function ImportedDocumentScreen() {
                   <Text
                     key={`p-${index}`}
                     selectable
-                    style={{ fontSize: 14, lineHeight: 22, color: colors.foreground }}
+                    style={{ fontSize: ui.fs(14), lineHeight: ui.fs(22), color: colors.foreground }}
                   >
                     {block.text}
                   </Text>
@@ -166,7 +168,7 @@ export default function ImportedDocumentScreen() {
               })}
             </View>
           ) : (
-            <Text selectable style={{ fontSize: 14, lineHeight: 22, color: colors.foreground }}>
+            <Text selectable style={{ fontSize: ui.fs(14), lineHeight: ui.fs(22), color: colors.foreground }}>
               {loaded.text}
             </Text>
           )}
@@ -178,19 +180,19 @@ export default function ImportedDocumentScreen() {
         </Panel>
       ) : loadError ? (
         <Panel>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.mutedForeground }}>
             {loadError}
           </Text>
         </Panel>
       ) : !hydrated || loading ? (
         <Panel>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.mutedForeground }}>
             {isDocx ? 'Opening the local Word document…' : 'Opening the local text file…'}
           </Text>
         </Panel>
       ) : (
         <Panel>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(21), color: colors.mutedForeground }}>
             This local file is no longer available in app storage.
           </Text>
         </Panel>

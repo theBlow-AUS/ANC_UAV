@@ -489,22 +489,23 @@ function checkCompleteness(params: {
 }
 
 /**
- * B5: Detect non-procedure contexts (training syllabuses, assessment checklists,
- * abbreviation/acronym lists, contents pages) so they are excluded or downgraded to 'possible'.
+ * B5 + Phase 7 A5: Detect non-procedure contexts (training syllabuses, assessment checklists,
+ * abbreviation/acronym lists, contents pages, applicant guidance, Yes/No form lines, and
+ * sentence/diagram fragments) so they are excluded or downgraded to 'possible'.
  */
 function assessNonProcedureContext(params: {
   heading: string;
   body: string;
   pageText: string;
+  prevLine?: string | null;
 }): 'exclude' | 'possible' | 'likely' {
-  const { heading, body, pageText } = params;
+  const { heading, body, pageText, prevLine } = params;
   const h = stripMarkdownHeading(heading);
   const pageUpper = pageText.toUpperCase();
 
   // 1. Abbreviation / glossary / acronym entry (e.g. "CPA Conventionally Piloted Aircraft")
   if (/^[A-Z]{2,6}\s+[A-Z][a-z]+(?:\s+[A-Za-z]+){1,6}$/.test(h)) return 'exclude';
   if (/\b(?:ABBREVIATIONS|ACRONYMS|GLOSSARY|DEFINITIONS|TABLE\s+OF\s+CONTENTS)\b/.test(pageUpper)) {
-    // Check if the page is predominantly short glossary/contents lines
     const lines = pageText.split('\n').map((l) => l.trim()).filter(Boolean);
     const abbrLines = lines.filter((l) => /^[A-Z0-9/]{2,8}\s+[-–—:]?\s*[A-Z][a-z]/.test(l)).length;
     const tocLines = lines.filter((l) => CONTENTS_DOT_LEADER.test(l) || /\s+\d{1,3}\s*$/.test(l)).length;
@@ -522,11 +523,48 @@ function assessNonProcedureContext(params: {
     );
   if (isTrainingPage || hasAssessmentMarkers) return 'exclude';
 
-  // 3. Training item list without operational flight steps (e.g. "Lost link" inside a syllabus bullet list)
+  // 3. Phase 7 A5: Guidance for applicants (e.g. "The applicant should detail the procedures that will be followed if...")
+  const applicantGuidance =
+    /\b(?:the\s+applicant\s+(?:should|must|shall|will)|applicants?\s+should\s+(?:detail|describe|specify|include|state|outline)|(?:should|must)\s+detail\s+the\s+procedures?\s+that\s+will\s+be\s+followed|insert\s+(?:operator|your)\s+procedures?|describe\s+the\s+procedures?\s+that\s+will\s+be\s+followed)\b/i;
+  if (applicantGuidance.test(h) || applicantGuidance.test(body)) return 'exclude';
+
+  // 4. Phase 7 A5: Wrapped line of a form or checklist followed by Yes/No answers
   const bodyLines = body.split('\n').map((l) => l.trim()).filter(Boolean);
-  const hasActionVerb = /\b(?:land|descend|climb|hold|return|rth|notify|call|broadcast|transmit|monitor|check|switch|move|maintain|cease|abort|activate|initiate|give\s+way|clear)\b/i.test(
-    body,
-  );
+  const yesNoLines = bodyLines.filter((l) => /\b(?:yes\s*\/\s*no|y\s*\/\s*n|yes\s+no(?:\s+n\/a)?)\b/i.test(l)).length;
+  if (yesNoLines >= 1 && (yesNoLines >= bodyLines.length / 2 || /\b(?:yes\s*\/\s*no|tick\s+box|date\s+completed\s*:|signature\s*:)\b/i.test(body))) {
+    return 'exclude';
+  }
+
+  // 5. Phase 7 A5: Fragment of a diagram or sentence read as a heading
+  const isNumberedHeading = /^\d+(?:\.\d+)*\.?\s+\S/.test(h);
+  const lettersOnly = h.replace(/[^A-Za-z]/g, '');
+  const isAllCapsHeading = lettersOnly.length >= 4 && lettersOnly === lettersOnly.toUpperCase();
+  const startsLikeFragment = /^(?:\.{2,}|…|[a-z])/.test(h);
+  const endsLikeFragment =
+    /\b(?:the|a|an|of|in|on|at|to|for|via|with|by|from|and|or|if|when|normal|standard|following|as|into|onto|that|which)\s*$/i.test(
+      h,
+    );
+  const continuesPrevLine =
+    Boolean(prevLine) &&
+    !isNumberedHeading &&
+    !isAllCapsHeading &&
+    !/[.!?:;]\s*$/.test(prevLine!.trim()) &&
+    prevLine!.trim().length >= 20 &&
+    /[a-z]\s*$/.test(prevLine!.trim());
+
+  const hasActionVerb =
+    /\b(?:land|descend|climb|hold|return|rth|notify|call|broadcast|transmit|monitor|check|switch|move|maintain|cease|abort|activate|initiate|give\s+way|clear|alert|remain|attempt|contact|follow|recall|issue)\b/i.test(
+      body,
+    );
+  const avgLineLen = bodyLines.reduce((sum, l) => sum + l.length, 0) / Math.max(1, bodyLines.length);
+  const looksLikeShortLabels = !hasActionVerb && avgLineLen < 28;
+
+  if (startsLikeFragment || endsLikeFragment || continuesPrevLine) {
+    if (looksLikeShortLabels || !hasActionVerb) return 'exclude';
+    return 'possible';
+  }
+
+  // 6. Non-imperative short snippet without flight-crew instruction -> possible
   if (!hasActionVerb && bodyLines.length <= 3) return 'possible';
 
   return 'likely';
@@ -578,12 +616,14 @@ export function extractProcedureSuggestions(
     pages: number[];
     pageTexts: Map<number | string, string>;
     strippedHeaderLines: Set<string>;
+    prevLine: string | null;
     nextLineAfterCut: string | null;
     endedAtLastPageEdge: boolean;
   };
 
   const blocks: Block[] = [];
   let current: Block | null = null;
+  let lastNonEmptyLine: string | null = null;
   let inNumberedList = false;
   let lastStepNumber = 0;
   let parentStack: ParentSection[] = [];
@@ -719,9 +759,11 @@ export function extractProcedureSuggestions(
           pages: pageNum !== null ? [pageNum] : [],
           pageTexts: new Map([[pageKey, page.text]]),
           strippedHeaderLines: new Set(pageStripped),
+          prevLine: lastNonEmptyLine,
           nextLineAfterCut: null,
           endedAtLastPageEdge: false,
         };
+        lastNonEmptyLine = line;
         continue;
       }
 
@@ -739,6 +781,7 @@ export function extractProcedureSuggestions(
           current.pageTexts.set(pageKey, page.text);
         }
       }
+      lastNonEmptyLine = line;
     }
   }
 
@@ -763,6 +806,7 @@ export function extractProcedureSuggestions(
       heading: matched.title,
       body,
       pageText: combinedPageText,
+      prevLine: block.prevLine,
     });
     if (contextKind === 'exclude') continue;
 

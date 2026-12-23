@@ -62,6 +62,15 @@ export function shouldShowFirstUseIntro(input: {
   return !input.introSeen;
 }
 
+/** A2: Pure step transition helpers — Next always advances 1→2→3→4→5 and Back always goes one card back for every choice. */
+export function nextIntroStep(step: number, _choice: FlyChoice | null): number {
+  return step < INTRO_CARD_COUNT - 1 ? step + 1 : step;
+}
+
+export function prevIntroStep(step: number, _choice: FlyChoice | null): number {
+  return step > 0 ? step - 1 : 0;
+}
+
 export function FirstUseIntro() {
   const c = useColors();
   const ui = useUi();
@@ -84,6 +93,9 @@ export function FirstUseIntro() {
   const [step, setStep] = useState(0);
   const [flyChoice, setFlyChoice] = useState<FlyChoice | null>(null);
   const [reduceMotion, setReduceMotion] = useState(false);
+  const [bodyViewportH, setBodyViewportH] = useState(0);
+  const [bodyContentH, setBodyContentH] = useState(0);
+  const [bodyScrollY, setBodyScrollY] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -104,13 +116,21 @@ export function FirstUseIntro() {
     }
   }, [visible]);
 
+  useEffect(() => {
+    setBodyScrollY(0);
+    setBodyContentH(0);
+  }, [step]);
+
   if (!visible) return null;
 
   const isExistingUser = ui.operatingSourceExplicit || (profileDoc?.profiles.length ?? 0) > 0;
   const isRecreationalChoice = flyChoice === 'fun' || flyChoice === 'work_no_reoc';
   const card = INTRO_CARDS[step];
-  const cardMaxWidth = Math.min(540, width - 24);
-  const cardMaxHeight = Math.max(320, height - insets.top - insets.bottom - 32);
+  // A3: Compact landscape layout for phones held sideways (e.g. 844x390 and 667x375)
+  const isCompactLandscape = width > height && height <= 450;
+  const cardMaxWidth = isCompactLandscape ? Math.min(760, width - 20) : Math.min(540, width - 24);
+  const cardMaxHeight = Math.max(280, height - insets.top - insets.bottom - (isCompactLandscape ? 16 : 32));
+  const hasMoreBelow = bodyContentH > bodyViewportH + 8 && bodyScrollY + bodyViewportH < bodyContentH - 8;
 
   function selectFlyChoice(choice: FlyChoice) {
     setFlyChoice(choice);
@@ -136,35 +156,20 @@ export function FirstUseIntro() {
   }
 
   function openDemo() {
-    if (!isExistingUser) {
-      setUi({ introSeen: true, operatingSource: 'demo', operatingSourceExplicit: true });
-    } else {
-      setUi({ introSeen: true, operatingSource: 'demo', operatingSourceExplicit: true });
-    }
+    setUi({ introSeen: true, operatingSource: 'demo', operatingSourceExplicit: true });
     router.navigate('/');
   }
 
   function handleNext() {
-    if (step === 0 && flyChoice === 'reoc') {
-      // Lead directly toward card 4 or step through — advancing to card 2 keeps all 5 cards reachable,
-      // and on card 1 "Under a ReOC" also lets Next step naturally; jump to card 4 if user taps Next on card 1?
-      // Spec: "The first two choose Recreational. The third does not activate anything; it leads to card 4."
-      setStep(3);
-      return;
-    }
     if (step < INTRO_CARD_COUNT - 1) {
-      setStep((s) => s + 1);
+      setStep((s) => nextIntroStep(s, flyChoice));
     } else {
       finishToAviate();
     }
   }
 
   function handleBack() {
-    if (step === 3 && flyChoice === 'reoc') {
-      setStep(0);
-      return;
-    }
-    if (step > 0) setStep((s) => s - 1);
+    if (step > 0) setStep((s) => prevIntroStep(s, flyChoice));
   }
 
   return (
@@ -183,9 +188,9 @@ export function FirstUseIntro() {
           backgroundColor: 'rgba(11, 14, 17, 0.78)',
           justifyContent: 'center',
           alignItems: 'center',
-          paddingTop: Math.max(insets.top, 16),
-          paddingBottom: Math.max(insets.bottom, 16),
-          paddingHorizontal: 12,
+          paddingTop: Math.max(insets.top, isCompactLandscape ? 8 : 16),
+          paddingBottom: Math.max(insets.bottom, isCompactLandscape ? 8 : 16),
+          paddingHorizontal: 10,
         }}
       >
         <View
@@ -203,8 +208,8 @@ export function FirstUseIntro() {
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingHorizontal: 16,
-              paddingVertical: 12,
+              paddingHorizontal: isCompactLandscape ? 12 : 16,
+              paddingVertical: isCompactLandscape ? 6 : 12,
               borderBottomWidth: 2,
               borderBottomColor: c.border,
               gap: 10,
@@ -213,7 +218,7 @@ export function FirstUseIntro() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Image
                 source={require('../assets/images/icon.png')}
-                style={{ width: 32, height: 32, borderRadius: 6 }}
+                style={{ width: isCompactLandscape ? 26 : 32, height: isCompactLandscape ? 26 : 32, borderRadius: 6 }}
                 accessibilityLabel="Aviate.Navigate.Communicate logo"
               />
               <View
@@ -261,8 +266,16 @@ export function FirstUseIntro() {
           {/* Scrollable card body so very large text never pushes buttons off screen */}
           <ScrollView
             style={{ flexShrink: 1 }}
-            contentContainerStyle={{ padding: 18, gap: 14 }}
+            contentContainerStyle={{
+              paddingHorizontal: isCompactLandscape ? 14 : 18,
+              paddingVertical: isCompactLandscape ? 10 : 16,
+              gap: isCompactLandscape ? 8 : 14,
+            }}
             showsVerticalScrollIndicator
+            onLayout={(e) => setBodyViewportH(e.nativeEvent.layout.height)}
+            onContentSizeChange={(_w, h) => setBodyContentH(h)}
+            onScroll={(e) => setBodyScrollY(e.nativeEvent.contentOffset.y)}
+            scrollEventThrottle={32}
           >
             <Text
               accessibilityRole="header"
@@ -271,20 +284,20 @@ export function FirstUseIntro() {
                 color: c.foreground,
                 fontFamily: DISPLAY,
                 fontWeight: '800',
-                fontSize: ui.fs(26),
-                lineHeight: ui.fs(30),
+                fontSize: ui.fs(isCompactLandscape ? 22 : 26),
+                lineHeight: ui.fs(isCompactLandscape ? 26 : 30),
                 textTransform: 'uppercase',
               }}
             >
               {card.title}
             </Text>
 
-            <Text style={{ color: c.foreground, fontSize: ui.fs(17), lineHeight: ui.fs(24) }}>
+            <Text style={{ color: c.foreground, fontSize: ui.fs(isCompactLandscape ? 15 : 17), lineHeight: ui.fs(isCompactLandscape ? 21 : 24) }}>
               {card.body}
             </Text>
 
             {step === 0 ? (
-              <View style={{ gap: 8 }}>
+              <View style={{ gap: isCompactLandscape ? 4 : 8 }}>
                 <CheckRow
                   variant="radio"
                   checked={flyChoice === 'fun'}
@@ -329,7 +342,8 @@ export function FirstUseIntro() {
               </View>
             ) : null}
 
-            {step === 4 ? (
+            {/* Portrait card 5 choices in body; landscape card 5 puts all 3 choices + Back side-by-side in the fixed footer */}
+            {step === 4 && !isCompactLandscape ? (
               <View style={{ gap: 10 }}>
                 <ActionButton
                   icon="sliders"
@@ -355,39 +369,112 @@ export function FirstUseIntro() {
             ) : null}
           </ScrollView>
 
-          {/* Fixed bottom Back / Next bar outside the ScrollView */}
-          <View
-            style={{
-              flexDirection: 'row',
-              gap: 10,
-              padding: 14,
-              borderTopWidth: 2,
-              borderTopColor: c.ink,
-              backgroundColor: c.card,
-            }}
-          >
-            {step > 0 ? (
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  secondary
-                  icon="arrow-left"
-                  label="Back"
-                  onPress={handleBack}
-                  testID="intro-back"
-                />
+          {hasMoreBelow ? (
+            <View
+              style={{
+                paddingVertical: 4,
+                paddingHorizontal: 14,
+                borderTopWidth: 1,
+                borderTopColor: c.border,
+                backgroundColor: c.background,
+              }}
+            >
+              <Text
+                testID="intro-scroll-hint"
+                style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800', textAlign: 'center' }}
+              >
+                Scroll for more ↓
+              </Text>
+            </View>
+          ) : null}
+
+          {/* Fixed bottom bar outside ScrollView — on landscape card 5, all three choices + Back sit side by side */}
+          {step === 4 && isCompactLandscape ? (
+            <View
+              testID="intro-card5-landscape-actions"
+              style={{
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderTopWidth: 2,
+                borderTopColor: c.ink,
+                backgroundColor: c.card,
+              }}
+            >
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    icon="sliders"
+                    label="Set up ReOC"
+                    onPress={openSetupProfile}
+                    testID="intro-setup-profile"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    icon="eye"
+                    label="Look at demo"
+                    onPress={openDemo}
+                    testID="intro-look-demo"
+                  />
+                </View>
               </View>
-            ) : null}
-            {step < INTRO_CARD_COUNT - 1 ? (
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  icon="arrow-right"
-                  label="Next"
-                  onPress={handleNext}
-                  testID="intro-next"
-                />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    icon="arrow-left"
+                    label="Back"
+                    onPress={handleBack}
+                    testID="intro-back"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    icon="check"
+                    label="Start app"
+                    onPress={finishToAviate}
+                    testID="intro-start-app"
+                  />
+                </View>
               </View>
-            ) : null}
-          </View>
+            </View>
+          ) : (
+            <View
+              style={{
+                flexDirection: 'row',
+                gap: 10,
+                padding: isCompactLandscape ? 10 : 14,
+                borderTopWidth: 2,
+                borderTopColor: c.ink,
+                backgroundColor: c.card,
+              }}
+            >
+              {step > 0 ? (
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    secondary
+                    icon="arrow-left"
+                    label="Back"
+                    onPress={handleBack}
+                    testID="intro-back"
+                  />
+                </View>
+              ) : null}
+              {step < INTRO_CARD_COUNT - 1 ? (
+                <View style={{ flex: 1 }}>
+                  <ActionButton
+                    icon="arrow-right"
+                    label="Next"
+                    onPress={handleNext}
+                    testID="intro-next"
+                  />
+                </View>
+              ) : null}
+            </View>
+          )}
         </View>
       </View>
     </Modal>

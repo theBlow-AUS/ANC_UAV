@@ -422,7 +422,7 @@ export function AgencyFrequenciesManager({
         <View style={{ gap: 12, marginTop: 8 }}>
           {grouped.activeOperatorEntries.length > 0 ? (
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: ui.fs(13), fontWeight: '800', color: c.signal, textTransform: 'uppercase' }}>
+              <Text style={{ fontSize: ui.fs(14), fontWeight: '800', color: c.primary, textTransform: 'uppercase' }}>
                 {grouped.activeOperator} (active operator)
               </Text>
               {grouped.activeOperatorEntries.map((entry) =>

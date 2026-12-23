@@ -31,6 +31,7 @@ import {
 } from '../lib/operating-profiles';
 import { useProfiles } from '../lib/profile-store';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 
 type Step = 'classify' | 'target' | 'review' | 'form';
 type FieldChoice = {
@@ -58,6 +59,7 @@ export function ManualProfileDraftReview({
   onCancel: () => void;
 }) {
   const colors = useColors();
+  const ui = useUi();
   const profileState = useProfiles();
   const doc = profileState.doc;
 
@@ -238,7 +240,7 @@ export function ManualProfileDraftReview({
 
       {step === 'classify' ? (
         <Panel>
-          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
             What is this document?
           </Text>
           <Body>
@@ -303,12 +305,12 @@ export function ManualProfileDraftReview({
 
       {step === 'target' ? (
         <Panel>
-          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
             Where should this draft go?
           </Text>
           {extraction.drafts.length > 1 ? (
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
                 Operation-scope drafts found in this manual:
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -330,7 +332,7 @@ export function ManualProfileDraftReview({
                         style={{
                           color: selected ? colors.background : colors.foreground,
                           fontWeight: '800',
-                          fontSize: 13,
+                          fontSize: ui.fs(14),
                         }}
                       >
                         {d.operationScope}
@@ -358,7 +360,7 @@ export function ManualProfileDraftReview({
 
           {targetMode === 'version' && doc?.profiles.length ? (
             <View style={{ gap: 6 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
                 Select existing profile:
               </Text>
               {doc.profiles.map((p) => {
@@ -431,37 +433,37 @@ export function ManualProfileDraftReview({
             return (
               <Panel key={key}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800', flex: 1 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800', flex: 1 }}>
                     {label} ({unit})
                   </Text>
                   <Badge tone={statusTone}>{summary.status.toUpperCase()}</Badge>
                 </View>
 
-                <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                   {summary.reason}
                 </Text>
 
                 {summary.suggestedValue ? (
-                  <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
                     Suggested: {summary.suggestedValue} {unit}
                     {firstCandidate?.pageNumber !== null && firstCandidate?.pageNumber !== undefined
                       ? ` · PDF p. ${firstCandidate.pageNumber}`
                       : ''}
                   </Text>
                 ) : (
-                  <Text style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>
+                  <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
                     No single value auto-selected (starts blank).
                   </Text>
                 )}
 
                 {summary.candidates.slice(0, 3).map((c) => (
-                  <Text key={c.id} style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17 }}>
+                  <Text key={c.id} style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
                     {c.pageNumber !== null ? `p. ${c.pageNumber}` : 'Text'} ({c.section}): &ldquo;{c.originalWording}&rdquo;
                   </Text>
                 ))}
 
                 {summary.notedConditions.map((note, idx) => (
-                  <Text key={`${idx}-${note}`} style={{ color: colors.foreground, fontSize: 12, fontWeight: '700' }}>
+                  <Text key={`${idx}-${note}`} style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '700' }}>
                     Condition: {note}
                   </Text>
                 ))}
@@ -547,14 +549,14 @@ export function ManualProfileDraftReview({
                 return (
                   <Panel key={ac.id}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800', flex: 1 }}>
+                      <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800', flex: 1 }}>
                         {ac.name}
                       </Text>
                       <Badge tone={ac.distanceM !== null ? 'good' : 'warning'}>
                         {ac.distanceM !== null ? `${ac.distanceM} m` : 'DISTANCE NOT FOUND'}
                       </Badge>
                     </View>
-                    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                       {ac.distanceNote} · {ac.reason}
                     </Text>
                     {ac.distanceM !== null ? (

@@ -13,6 +13,7 @@ const number = (value: string) => value.trim() !== '' && Number.isFinite(Number(
 
 export function DistanceConverter() {
   const c = useColors();
+  const ui = useUi();
   const { distanceInput: input, distanceUnit: unit } = useToolSession();
   const value = number(input);
   const converted = value === null ? null : unit === 'km' ? kmToNm(value) : nmToKm(value);
@@ -21,10 +22,10 @@ export function DistanceConverter() {
     <Seg label="Input unit" options={[['km', 'Kilometres'], ['nm', 'Nautical miles']]} value={unit} onChange={(v) => toolSessionStore.patch({ distanceUnit: v })} />
     <TextField label={unit === 'km' ? 'Kilometres' : 'Nautical miles'} value={input} onChangeText={(v) => toolSessionStore.patch({ distanceInput: v })}
       keyboardType="decimal-pad" placeholder="0.0" maxLength={24} testID="unit-converter-input" />
-    <Text accessibilityLiveRegion="polite" selectable style={{ color: c.foreground, fontSize: 28, fontWeight: '700', marginBottom: 8 }}>
+    <Text accessibilityLiveRegion="polite" selectable style={{ color: c.foreground, fontSize: ui.fs(28), fontWeight: '700', marginBottom: 8 }}>
       {valid ? `${converted.toFixed(3)} ${unit === 'km' ? 'NM' : 'km'}` : input.trim() ? 'Enter a finite, non-negative distance.' : 'Enter a distance to convert.'}
     </Text>
-    <Text style={{ color: c.mutedForeground, fontSize: 13 }}>1 nautical mile = 1.852 kilometres. Changing the input unit reinterprets the entered value.</Text>
+    <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>1 nautical mile = 1.852 kilometres. Changing the input unit reinterprets the entered value.</Text>
   </>;
 }
 
@@ -57,6 +58,7 @@ export function AerodromeDistanceComparison() {
 
 export function WindCheckTool() {
   const c = useColors();
+  const ui = useUi();
   const { windLimit: limit, windCurrent: wind } = useToolSession();
   const limitVal = number(limit);
   const windVal = number(wind);
@@ -73,6 +75,6 @@ export function WindCheckTool() {
     {limit.trim() && !validLimit ? <Text style={{ color: c.destructive }}>Enter a positive aircraft wind limit in m/s.</Text> : null}
     {wind.trim() && !validWind ? <Text style={{ color: c.destructive }}>Enter a finite, non-negative current wind speed in m/s.</Text> : null}
     {validLimit && validWind ? <Verdict {...windCheckComparison(limitVal, windVal)} /> : null}
-    <Panel><Text style={{ color: c.mutedForeground, fontSize: 13 }}>Check manufacturer manuals, gust limits, altitude wind, and your operator’s procedures before flight.</Text></Panel>
+    <Panel><Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>Check manufacturer manuals, gust limits, altitude wind, and your operator’s procedures before flight.</Text></Panel>
   </>;
 }

@@ -145,7 +145,7 @@ export function ProfileManager({
     const isOpen = expanded === p.id;
     const hasActive = p.versions.some((v) => v.id === doc?.activeVersionId);
     return (
-      <View key={p.id} style={{ borderWidth: 2, borderColor: hasActive ? c.signal : c.border, marginBottom: 10 }}>
+      <View key={p.id} style={{ borderWidth: 2, borderColor: hasActive ? c.ink : c.border, marginBottom: 10 }}>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} accessibilityLabel={`${p.name}, ${p.versions.length} versions${hasActive ? ', in use' : ''}`}
           testID={`profile-${p.id}`} onPress={() => setExpanded(isOpen ? null : p.id)}
           style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 }}>

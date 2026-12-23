@@ -7,6 +7,7 @@ import type { MapBounds, NavigationPack } from '../data/navigation-pack';
 import type { Coordinate } from '../lib/geo';
 import { mapStyle, type TileBounds, type TileLayerId } from '../lib/map-tiles';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { useOpenAip } from '../context/OpenAipContext';
 import { OPENAIP_PACK_ID, recordGeometry } from '../lib/openaip-data';
 
@@ -25,6 +26,7 @@ function MapLibreMap({ pack, origin, destination, onSelect, layer = 'openfreemap
   const { Camera, GeoJSONSource, Layer, Map: NativeMap } =
     require('@maplibre/maplibre-react-native') as typeof import('@maplibre/maplibre-react-native');
   const colors = useColors();
+  const ui = useUi();
   const { snapshot, visible } = useOpenAip();
   const cameraRef = useRef<CameraRef>(null);
   const bounds = focusBounds ?? pack.bounds;
@@ -96,8 +98,8 @@ function MapLibreMap({ pack, origin, destination, onSelect, layer = 'openfreemap
         </GeoJSONSource>
       </NativeMap>
     </View>
-    <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>Tap map to select WGS84 points. Tiles are reference imagery only; they are not an aeronautical chart or flight clearance.</Text>
-    {snapshot && visible ? <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>Tap map to select WGS84 points. Tiles are reference imagery only; they are not an aeronautical chart or flight clearance.</Text>
+    {snapshot && visible ? <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
       OpenAIP contributors · 2D reference overlays only; altitude, activation and NOTAM conditions are not applied to drawing. Tap for nearby airport and containing-polygon source details below. No primary navigation or flight planning.
     </Text> : null}
   </View>;

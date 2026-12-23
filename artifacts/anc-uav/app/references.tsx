@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, Image, Platform, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '../components/FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { PROVIDER_ACCESS, type ReferenceProvider } from '../data/provider-access';
 import { snapshotStatus, type ReferenceSnapshot } from '../data/reference-snapshot';
 import { deleteReferenceSnapshot, importReferenceSnapshot, listReferenceSnapshots, readReferenceText, snapshotFileUri } from '../lib/reference-storage';
 
 export default function ReferencesScreen() {
   const colors = useColors();
+  const ui = useUi();
   const params = useLocalSearchParams<{ provider?: string }>();
   const [provider, setProvider] = useState<ReferenceProvider>(
     PROVIDER_ACCESS.find((p) => p.id === params.provider)?.id ?? 'airservices',
@@ -102,16 +104,16 @@ export default function ReferencesScreen() {
       <SectionHeading title="Acquire / update a local reference" />
       <Panel>
         <Badge tone="warning">DIRECT DOWNLOAD BLOCKED</Badge>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: colors.foreground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(20), color: colors.foreground }}>
           Choose a prepared manifest JSON, then its matching file. AIP: PDF. NAIPS: PDF or plain-text briefing. Weather cameras: PNG or JPEG. Maximum 10 MB per file. Do not include passwords, account identifiers or private briefing details in source URLs.
         </Text>
-        <Text style={{ fontSize: 12, lineHeight: 18, color: colors.mutedForeground }}>
+        <Text style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
           The manifest records title, stable reference ID, official source URL, source issue/capture time, effective from/to, licence reference, and operator/agency use scope. Dates may be null if unknown; unknown validity is never current. Structural validation does not verify publication content.
         </Text>
         <ActionButton label={busy ? 'Working…' : 'Import authorized local snapshot'} icon="folder-plus" onPress={() => confirmImport()} disabled={busy || !native || !loaded} testID="snapshot-import" />
         <ActionButton label="Show manifest example" icon="file-text" secondary onPress={() => setOpened(opened?.id === 'example' ? null : { id: 'example' })} testID="snapshot-manifest-example" />
         {opened?.id === 'example' ? (
-          <Text selectable style={{ fontSize: 12, lineHeight: 19, color: colors.foreground }}>
+          <Text selectable style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.foreground }}>
             {JSON.stringify({
               schemaVersion: 1, provider, referenceId: 'replace-with-stable-reference-id',
               title: 'Replace with publication or camera title',
@@ -131,15 +133,15 @@ export default function ReferencesScreen() {
       {!loaded ? <Panel><Text style={{ color: colors.mutedForeground }}>Local list not loaded.</Text></Panel> : null}
       {snapshots.filter((s) => s.provider === provider).map((snapshot) => (
         <Panel key={snapshot.id}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.foreground }}>{snapshot.title}</Text>
+          <Text style={{ fontSize: ui.fs(16), fontWeight: '700', color: colors.foreground }}>{snapshot.title}</Text>
           <Badge tone="warning">UNVERIFIED LOCAL COPY</Badge>
-          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.foreground }}>{snapshotStatus(snapshot, now)}</Text>
-          <Text selectable style={{ fontSize: 12, lineHeight: 19, color: colors.mutedForeground }}>
+          <Text style={{ fontSize: ui.fs(14), fontWeight: '700', color: colors.foreground }}>{snapshotStatus(snapshot, now)}</Text>
+          <Text selectable style={{ fontSize: ui.fs(14), lineHeight: ui.fs(19), color: colors.mutedForeground }}>
             {`Reference: ${snapshot.referenceId}\nSource: ${snapshot.sourceUrl}\nIssued / captured (declared): ${snapshot.sourceIssuedAt ?? 'Unknown'}\nEffective from: ${snapshot.effectiveFrom ?? 'Unknown'}\nEffective to: ${snapshot.effectiveTo ?? 'Unknown'}\nStored: ${snapshot.importedAt}\nRights (unverified): ${snapshot.rightsReference}\nOperator / use (unverified): ${snapshot.authorizedUseScope}`}
           </Text>
           <ActionButton label="Open local copy" icon="file" secondary onPress={() => void view(snapshot)} disabled={busy} testID={`snapshot-open-${snapshot.id}`} />
           {opened?.id === snapshot.id ? (
-            snapshot.format === 'text' ? <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 21 }}>{opened.text}</Text> : (
+            snapshot.format === 'text' ? <Text selectable style={{ color: colors.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(21) }}>{opened.text}</Text> : (
               <View style={{ gap: 8 }}>
                 <Text style={{ color: colors.destructive, fontWeight: '700' }}>HISTORICAL IMAGE — NOT CURRENT WEATHER</Text>
                 <Image source={{ uri: snapshotFileUri(snapshot) }} style={{ width: '100%', height: 240 }} resizeMode="contain"

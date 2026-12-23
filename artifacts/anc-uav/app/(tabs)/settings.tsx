@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { Callout, Screen } from '@/components/FieldKit';
+import { Callout, Grid, Screen } from '@/components/FieldKit';
 import { ListRow } from '@/components/ListRow';
 import { DemoBanner, useEffectiveOperatingSource } from '@/components/SourceChooser';
 import { useAppData } from '@/context/AppDataContext';
@@ -66,62 +66,64 @@ export default function SettingsScreen() {
         ANC UAV does not place emergency calls. Use your device’s native emergency-calling feature; saved contacts are for operational calls only.
       </Callout>
 
-      <ListRow
-        title="How I fly"
-        value={`${sourceLabel}${ui.hideDemo ? ' · Demo hidden' : ''}`}
-        icon="compass"
-        testID="settings-row-how-i-fly"
-        onPress={() => router.push('/settings-how-i-fly')}
-      />
-      <ListRow
-        title="Profiles and ReOC"
-        value={profilesValue}
-        icon="user"
-        testID="settings-row-profiles"
-        onPress={() => router.push('/settings-profiles')}
-      />
-      <ListRow
-        title="Agency frequencies"
-        value={`${agencyFrequencies.length} standing ${agencyFrequencies.length === 1 ? 'frequency' : 'frequencies'} saved`}
-        icon="radio"
-        testID="settings-row-agency-frequencies"
-        onPress={() => router.push('/agency-frequencies')}
-      />
-      <ListRow
-        title="Contacts"
-        value={`${totalContacts} operational ${totalContacts === 1 ? 'contact' : 'contacts'} · 000 blocked`}
-        icon="phone"
-        testID="settings-row-contacts"
-        onPress={() => router.push('/settings-contacts')}
-      />
-      <ListRow
-        title="Display"
-        value={displayValue}
-        icon="sun"
-        testID="settings-row-display"
-        onPress={() => router.push('/settings-display')}
-      />
-      <ListRow
-        title="Data and storage"
-        value={`${activePack.name} · ${packs.length} ${packs.length === 1 ? 'pack' : 'packs'} · ${localDocuments.length} ${localDocuments.length === 1 ? 'document' : 'documents'}`}
-        icon="database"
-        testID="settings-row-data"
-        onPress={() => router.push('/settings-data')}
-      />
-      <ListRow
-        title="Privacy and about"
-        value="Offline first · no account, telemetry, or Replit calls"
-        icon="shield"
-        testID="settings-row-privacy"
-        onPress={() => router.push('/privacy')}
-      />
-      <ListRow
-        title="Replay welcome intro"
-        value="Show the 5-card quick guide again"
-        icon="help-circle"
-        testID="settings-row-replay-intro"
-        onPress={() => setUi({ introSeen: false })}
-      />
+      <Grid cols={2}>
+        <ListRow
+          title="How I fly"
+          value={`${sourceLabel}${ui.hideDemo ? ' · Demo hidden' : ''}`}
+          icon="compass"
+          testID="settings-row-how-i-fly"
+          onPress={() => router.push('/settings-how-i-fly')}
+        />
+        <ListRow
+          title="Profiles and ReOC"
+          value={profilesValue}
+          icon="user"
+          testID="settings-row-profiles"
+          onPress={() => router.push('/settings-profiles')}
+        />
+        <ListRow
+          title="Agency frequencies"
+          value={`${agencyFrequencies.length} standing ${agencyFrequencies.length === 1 ? 'frequency' : 'frequencies'} saved`}
+          icon="radio"
+          testID="settings-row-agency-frequencies"
+          onPress={() => router.push('/agency-frequencies')}
+        />
+        <ListRow
+          title="Contacts"
+          value={`${totalContacts} operational ${totalContacts === 1 ? 'contact' : 'contacts'} · 000 blocked`}
+          icon="phone"
+          testID="settings-row-contacts"
+          onPress={() => router.push('/settings-contacts')}
+        />
+        <ListRow
+          title="Display"
+          value={displayValue}
+          icon="sun"
+          testID="settings-row-display"
+          onPress={() => router.push('/settings-display')}
+        />
+        <ListRow
+          title="Data and storage"
+          value={`${activePack.name} · ${packs.length} ${packs.length === 1 ? 'pack' : 'packs'} · ${localDocuments.length} ${localDocuments.length === 1 ? 'document' : 'documents'}`}
+          icon="database"
+          testID="settings-row-data"
+          onPress={() => router.push('/settings-data')}
+        />
+        <ListRow
+          title="Privacy and about"
+          value="Offline first · no account, telemetry, or Replit calls"
+          icon="shield"
+          testID="settings-row-privacy"
+          onPress={() => router.push('/privacy')}
+        />
+        <ListRow
+          title="Replay welcome intro"
+          value="Show the 5-card quick guide again"
+          icon="help-circle"
+          testID="settings-row-replay-intro"
+          onPress={() => setUi({ introSeen: false })}
+        />
+      </Grid>
     </Screen>
   );
 }

@@ -2,11 +2,7 @@
 
 **UAV field reference · offline first**
 
-ANC UAV is an iOS-first field-reference app for RPAS/UAV operators. New installs
-start neutrally on Recreational mode (CASA basic rules summary), with an optional
-read-only Demo ReOC example ("Example Drone Services (demo)") and support for
-operators to configure their own ReOC profiles, standing agency frequencies, and
-locally imported manuals on device.
+ANC UAV is an iOS-first field-reference app for RPAS/UAV operators and recreational flyers. New installs start with a 5-card welcome intro and default neutrally to Recreational mode (CASA basic rules summary), with an optional read-only Demo ReOC example ("Example Drone Services (demo)"), guided offline manual import (including manuals over 200 pages read in user-chosen parts), standing agency frequencies, and operator-managed ReOC profiles and records stored locally on device.
 
 > **Project status:** This is a prototype, not an approved aviation application,
 > certified charting or flight-planning system, source of flight clearance, or
@@ -28,7 +24,7 @@ The primary sections are:
 | **Navigate** | Offline reference map, shared position (GPS/map/typed with 10-minute age indicator), point-to-point distance/bearing, nearby aerodromes, and map layers. |
 | **Comms** | Job-assigned frequencies, standing agency frequencies, sample radio scripts, community airport frequency lookup, and installed area frequency records. |
 | **Tools** | Plain list opening full-screen tools (entries kept during the session): NOTAM & MET plain-English readers, Distance & bearing (with km/NM converter), Aerodrome distance, Wind check, Quick reference, Checklists, and Documents. |
-| **Settings** | Plain list opening dedicated screens: How I fly, Profiles and ReOC, Agency frequencies, Contacts, Display, Data and storage, and Privacy and about. |
+| **Settings** | Plain list opening dedicated screens: How I fly, Profiles and ReOC, Agency frequencies, Contacts, Display, Data and storage, Privacy and about, and Replay welcome intro. |
 
 Profiles hold operator-entered values and references to an operator or ReOC,
 manual version, and operation type such as VLOS, EVLOS, or BVLOS. New installs
@@ -94,7 +90,7 @@ before making claims about approval, accuracy, privacy, or store compliance.
 artifacts/anc-uav/        Expo mobile app, app-specific docs, and tests
 artifacts/api-server/     Separate workspace API artifact; not an ANC UAV runtime dependency
 artifacts/mockup-sandbox/ Component preview and design sandbox
-Privacy/                  Privacy policy draft
+Privacy/                  Public privacy policy
 Support/                  User and support guide
 lib/                      Shared workspace libraries
 scripts/                  Workspace scripts
@@ -103,7 +99,7 @@ scripts/                  Workspace scripts
 Useful app documentation:
 
 - [Support and user guide](Support/ANC-UAV-Support-Guide.md)
-- [Privacy policy draft](Privacy/Privacy-Policy.md)
+- [Privacy policy](Privacy/Privacy-Policy.md)
 - [First TestFlight beta notes and field requirements](artifacts/anc-uav/TESTFLIGHT_BETA_FIELD_REQUIREMENTS.md)
 - [Operating profiles](artifacts/anc-uav/OPERATING_PROFILES.md)
 - [Offline maps](artifacts/anc-uav/OFFLINE_MAPS.md)

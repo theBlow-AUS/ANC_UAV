@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 import { ActionButton, Grid, Panel, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import { useNavigation } from '../context/NavigationContext';
 import { distanceKm, formatCoordinate, initialBearingDegrees, kmToNm, parseCoordinate } from '../lib/geo';
 import { formatPositionSummary, requestOneTimeGpsPosition } from '../lib/location';
@@ -9,6 +10,7 @@ import { toolSessionStore, useToolSession } from '../lib/tool-session-store';
 
 export function CoordinateCalculator() {
   const c = useColors();
+  const ui = useUi();
   const { sharedPosition, setSharedPosition } = useNavigation();
   const session = useToolSession();
   const [name, setName] = useState('');
@@ -64,7 +66,7 @@ export function CoordinateCalculator() {
 
   return (
     <>
-      <Text style={{ color: c.mutedForeground, fontSize: 13, marginBottom: 10 }}>
+      <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), marginBottom: 10 }}>
         Straight-line geodesic distance and initial true bearing. WGS84 decimal degrees; not a flight route, airspace lookup or clearance.
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -85,7 +87,7 @@ export function CoordinateCalculator() {
           />
         ) : null}
       </View>
-      {fix ? <Text style={{ color: c.mutedForeground, fontSize: 12, marginBottom: 8 }}>{fix}</Text> : null}
+      {fix ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), marginBottom: 8 }}>{fix}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={{ color: c.destructive, marginBottom: 8 }}>{error}</Text> : null}
       {Platform.OS !== 'web' && blockedInSettings ? (
         <ActionButton
@@ -131,10 +133,10 @@ export function CoordinateCalculator() {
       </Grid>
       {km !== null && a && b ? (
         <Panel>
-          <Text selectable style={{ color: c.foreground, fontSize: 28, fontWeight: '700' }}>
+          <Text selectable style={{ color: c.foreground, fontSize: ui.fs(28), fontWeight: '700' }}>
             {km.toFixed(2)} km · {kmToNm(km).toFixed(2)} NM
           </Text>
-          <Text style={{ color: c.foreground, fontSize: 16 }}>
+          <Text style={{ color: c.foreground, fontSize: ui.fs(16) }}>
             Initial true bearing: {km < 0.001 ? 'undefined (coincident points)' : `${initialBearingDegrees(a, b).toFixed(0)}°`}
             {name ? ` to ${name}` : ''}
           </Text>

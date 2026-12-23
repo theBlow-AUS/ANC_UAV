@@ -914,6 +914,7 @@ export default function ImportManualScreen() {
       title="Import operations manual"
       subtitle="Offline on this device. Nothing is saved until you review it."
       back
+      narrow
       onBack={handleImportBack}
       scrollRef={scrollRef}
       footer={importFooter}

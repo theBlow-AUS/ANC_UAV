@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import type { ManualCandidate } from '../data/types';
 import { ActionButton, Badge, Body, Callout, Panel, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 
 const labels: Record<ManualCandidate['kind'], string> = {
   rule: 'Possible rule',
@@ -23,6 +24,7 @@ export function ManualCandidateReviewCard({
   disabled?: boolean;
 }) {
   const colors = useColors();
+  const ui = useUi();
   const [expanded, setExpanded] = useState(false);
   const tone = candidate.status === 'accepted' ? 'good' : candidate.status === 'discarded' ? 'muted' : 'warning';
   const statusLabel = candidate.status === 'accepted'
@@ -44,10 +46,10 @@ export function ManualCandidateReviewCard({
       >
         <View style={{ flex: 1, gap: 5 }}>
           <Badge tone={tone}>{statusLabel}</Badge>
-          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>
             {candidate.title}
           </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, fontWeight: '700' }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
             {labels[candidate.kind]} · {candidate.sourceReference}
           </Text>
         </View>
@@ -66,7 +68,7 @@ export function ManualCandidateReviewCard({
             </Callout>
           ) : null}
           <Body style={{ fontWeight: '800' }}>Extracted evidence</Body>
-          <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 21 }}>
+          <Text selectable style={{ color: colors.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(21) }}>
             {candidate.evidenceText}
           </Text>
           <TextField
@@ -83,7 +85,7 @@ export function ManualCandidateReviewCard({
             maxLength={10_000}
             editable={!disabled}
             onChangeText={(proposedText) => onChange(candidate.id, { proposedText })}
-            style={{ minHeight: 120, paddingTop: 10, textAlignVertical: 'top', fontSize: 16 }}
+            style={{ minHeight: 120, paddingTop: 10, textAlignVertical: 'top', fontSize: ui.fs(16) }}
             hint="Editing this text does not change the source evidence above."
           />
           <ActionButton
@@ -115,7 +117,7 @@ export function ManualCandidateReviewCard({
               onPress={() => onChange(candidate.id, { status: 'discarded' })}
             />
           )}
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17 }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
             Suggestions are based on local text patterns. OCR and classification can be wrong; accepted content remains unverified.
           </Text>
         </View>

@@ -28,7 +28,8 @@
     "test:phase4": "node --test scripts/test-phase4.cjs",
     "test:phase5": "node scripts/test-phase5.cjs",
     "test:phase5b": "node scripts/test-phase5b.cjs",
-    "test:phase6": "node scripts/test-phase6.cjs"
+    "test:phase6": "node scripts/test-phase6.cjs",
+    "test:phase7": "node scripts/test-phase7.cjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

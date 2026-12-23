@@ -543,6 +543,7 @@ export default function SetupProfileScreen() {
       title="Set up my own ReOC"
       subtitle="Starts blank. Only the four limits are required."
       back
+      narrow
       onBack={handleBack}
       scrollRef={scrollRef}
       footer={setupFooter}

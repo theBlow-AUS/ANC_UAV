@@ -51,7 +51,7 @@ function MetricCell({
       >
         <Text
           style={{
-            color: hot ? c.signal : c.mutedForeground,
+            color: hot ? c.primary : c.mutedForeground,
             fontSize: ui.fs(14),
             fontWeight: '800',
             lineHeight: ui.fs(18),

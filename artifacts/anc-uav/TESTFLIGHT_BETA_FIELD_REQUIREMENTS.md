@@ -1,8 +1,8 @@
 # ANC UAV — First Internal TestFlight Beta
 
 **Product:** Aviate.Navigate.Communicate (ANC UAV)  
-**Document status:** Preparation checklist; no iOS build has been uploaded  
-**Prepared:** 18 December 2026  
+**Document status:** TestFlight beta preparation and field-check guide (owner has tested recent builds on a physical iPhone and iPad; final release archive checks still apply)  
+**Prepared:** 18 December 2026 · **Updated:** 23 December 2026  
 **Distribution scope:** First internal TestFlight group only  
 **Support contact:** [support@ignisse.app](mailto:support@ignisse.app)
 
@@ -68,7 +68,8 @@ Review these drafts against the actual build, current App Store Connect fields, 
 ### Important feature limits
 
 - **Operating profiles:** Operators create separate profiles for their ReOC/manual and versions. Only a version explicitly selected by the user is shown as active. Names, notes, operation labels, figures, and starter aircraft distances are not verified or approved. The beta does not validate ReOCs or determine whether VLOS/EVLOS/BVLOS is authorized.
-- **Manual import and analysis:** Supports PDF, Word (`.docx`), Markdown, and plain text; legacy binary `.doc` files are rejected with a clear message. Import is limited to 30 MB; PDF analysis is limited to 200 pages and 900,000 extracted characters; text imports have a 180,000-character limit; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. iOS PDF extraction and scanned-page OCR use PDFKit and Apple Vision on device (`ANCUAVManualExtractorModule.swift` — **not yet tested on physical iPhone/iPad hardware**). Word (`.docx`), Markdown, and plain-text analysis work offline on both native devices and browser preview; Expo Go and browser preview cannot validate the native PDF/OCR path.
+- **Manual import and analysis:** Supports PDF, Word (`.docx`), Markdown, and plain text; legacy binary `.doc` files are rejected with a clear message. Guided import supports manuals over 200 pages read in user-chosen page parts (up to 200 pages per part). Import is limited to 30 MB; text imports have a 180,000-character limit; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. iOS PDF extraction and scanned-page OCR use PDFKit and Apple Vision on device (`ANCUAVManualExtractorModule.swift`). Word (`.docx`), Markdown, and plain-text analysis work offline on both native devices and browser preview; Expo Go and browser preview cannot validate the native PDF/OCR path.
+- **First-use intro:** A 5-card welcome overlay runs once on new installs and once for existing users without changing existing source, profile, or saved data, and can be replayed from Settings or Privacy and about.
 - **Manual review, draft pre-fill, and ReOC records:** Candidate suggestions require human review and retain source page/section or Word-heading references. Accepting suggestions creates an unverified local pack without activating it. Manual-to-profile draft review leaves missing limits blank (never pre-filling starter defaults), has no bulk accept, routes through the profile form, and never auto-activates. Optional ReOC records (identity, key people, CASA approval instruments, contacts with `000` blocked) are stored separately (`anc-uav.reoc-records.v1`), excluded from ordinary profile backups, and exported via a separate warned JSON export.
 - **Local manual storage:** Source files, extracted text, OCR, indexes, review decisions, and profile data use ordinary app storage and may be included in operating-system backups. Do not describe this data as encrypted or backup-excluded. Profile backup JSON is not encrypted.
 - **NOTAM tool:** A limited deterministic reader for pasted text. It does not fetch, compare, or verify current notices. Unsupported groups remain visible or are flagged.
@@ -92,7 +93,8 @@ Before inviting testers, compare the final binary against `Privacy/Privacy-Polic
 - The optional OpenAIP key uses device-protected storage in a supported native build. It is not the same as the disabled general Provider Access vault.
 - The configured Face ID permission text now describes protection for the optional OpenAIP key, not generic “account entries.” Verify the native prompt in the archive.
 - Support email is `support@ignisse.app`. Do not include precise location, API keys, passwords, complete licensed manuals, raw operational contact lists, or sensitive incident details in feedback.
-- The supplied GitHub repository is public, but its direct policy and support pages currently show older 10 November 2026 copies. Publish the current local documents and verify those pages before using them as store links.
+- **Publisher & App Store Privacy check before public release (moved from public privacy policy):** Confirm that `Angus Bullough` matches the Apple seller account, confirm the final SDK/network inventory of the release archive, confirm Apple's App Privacy questionnaire declares the three-decimal weather coordinate sent directly to Open-Meteo after consent (do not describe it as merely coarse or claim no location leaves the device), and confirm the public Privacy Policy and Support Guide URLs return the current `main` copy.
+- **Remaining physical-device checks:** While the owner has tested recent builds on a real iPhone and iPad, confirm on the final TestFlight archive: native PDFKit/Apple Vision OCR on a scanned PDF, iOS edge-swipe back gesture on multi-step screens, hardware/software keyboard avoidance (including dismissing number pads), VoiceOver focus order, Reduce Motion, and the `ANC UAV` home-screen display name (`CFBundleDisplayName`).
 
 ## 5. Field-test requirements
 
@@ -145,7 +147,7 @@ Record each test as **Pass**, **Fail**, **Blocked**, or **Not tested**. Attach o
 #### Manual import, analysis, search, ReOC records, and deletion
 
 - [ ] Import a rights-cleared text-based PDF, Word (`.docx`), Markdown file, and plain-text file. Confirm legacy `.doc` is rejected clearly with a message asking to save as `.docx` or PDF.
-- [ ] Test a PDF with selectable text, a picture-heavy/scanned PDF (with text header), and a `.docx` with headings, lists, and tables on a physical iPhone and iPad. Confirm extracted/OCR text, PDF page references, and Word-heading references remain local. *(Current status: Swift native PDF/OCR module `ANCUAVManualExtractorModule.swift` has NOT yet been exercised on physical iPhone/iPad hardware.)*
+- [ ] Test a PDF with selectable text, a picture-heavy/scanned PDF (with text header), and a `.docx` with headings, lists, and tables on a physical iPhone and iPad. Confirm extracted/OCR text, PDF page references, and Word-heading references remain local.
 - [ ] Test page/character/file-size limits, `.docx` archive safety caps, empty pages, unreadable scans, malformed files, and a user-cancelled import.
 - [ ] Enter operator/ReOC, manual title/version, issuer, jurisdiction, effective-date note, and storage-rights confirmation. Confirm missing required metadata blocks analysis.
 - [ ] Inspect rule, procedure, checklist, communications, and figure suggestions. Compare each suggestion to the exact source passage and page/section or Word heading.

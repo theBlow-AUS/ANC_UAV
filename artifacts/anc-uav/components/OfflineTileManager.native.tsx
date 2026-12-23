@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, SectionHeading, TextField } from './FieldKit';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 import {
   AUSTRALIA_REGIONS, estimatedBytes, estimateTileCount, isValidTileBounds, mapStyle,
   TILE_LAYERS, type TileBounds, type TileLayerId,
@@ -49,6 +50,7 @@ function NativeTileManager({
   const { OfflineManager } =
     require('@maplibre/maplibre-react-native') as typeof import('@maplibre/maplibre-react-native');
   const colors = useColors();
+  const ui = useUi();
   const [areaMode, setAreaMode] = useState<'view' | 'region' | 'custom'>('view');
   const [regionId, setRegionId] = useState('au');
   const [zoom, setZoom] = useState(8);
@@ -202,16 +204,16 @@ function NativeTileManager({
   return <View style={{ gap: 12 }}>
     <SectionHeading title="Offline map downloads" detail="Choose a map layer, then download the current view, a region, or a coordinate area to this device." />
     <Panel>
-      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 16 }}>Map layer</Text>
+      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(16) }}>Map layer</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {(Object.keys(TILE_LAYERS) as TileLayerId[]).map(id =>
           <ActionButton key={id} label={TILE_LAYERS[id].label} secondary={layer !== id} onPress={() => changeLayer(id)} testID={`map-layer-${id}`} />)}
       </View>
-      <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>{TILE_LAYERS[layer].notes}</Text>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>{TILE_LAYERS[layer].notes}</Text>
       {layer === 'satellite' ? <Badge tone="warning">{`NASA browse imagery · dated ${satelliteDate} · coarse resolution`}</Badge> : null}
     </Panel>
     <Panel>
-      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 16 }}>Download area</Text>
+      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(16) }}>Download area</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         <ActionButton label="Current map view" secondary={areaMode !== 'view'} onPress={useCurrentView} testID="download-current-view" />
         <ActionButton label="Preset region" secondary={areaMode !== 'region'} onPress={() => setAreaMode('region')} testID="download-preset-region" />
@@ -225,12 +227,12 @@ function NativeTileManager({
           <TextField label={`${key[0].toUpperCase()}${key.slice(1)} longitude/latitude`} value={custom[key]} onChangeText={value => setCustom(v => ({ ...v, [key]: value }))} keyboardType="numbers-and-punctuation" testID={`custom-map-${key}`} />
         </View>)}
       </View> : null}
-      <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
         {isValidTileBounds(selectedBounds) && validBounds
           ? `${areaMode === 'region' ? region.label : areaMode === 'view' ? 'Current map view' : 'Custom area'} · ${selectedBounds.south.toFixed(3)} to ${selectedBounds.north.toFixed(3)} latitude · ${selectedBounds.west.toFixed(3)} to ${selectedBounds.east.toFixed(3)} longitude`
           : 'Enter a valid bounding box.'}
       </Text>
-      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 15 }}>Maximum detail zoom</Text>
+      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(15) }}>Maximum detail zoom</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {ZOOM_CHOICES.filter(z => z <= TILE_LAYERS[layer].maxZoom).map(z =>
           <ActionButton key={z} label={`z${z}`} secondary={zoom !== z} onPress={() => setZoom(z)} testID={`map-zoom-choice-${z}`} />)}
@@ -238,14 +240,14 @@ function NativeTileManager({
       <Badge tone={withinPolicy ? 'good' : 'warning'}>
         {`${count.toLocaleString()} estimated tiles · about ${prettyBytes(estimate)} · ${withinPolicy ? 'within download limits' : 'reduce area or zoom'}`}
       </Badge>
-      <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+      <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
         Estimates vary from actual download size. The app uses a 45 MB safety threshold for OpenFreeMap (provider cap 50 MB) and 220 MB for other sources, with MapLibre’s 3,000-tile device cap. Downloads contact the named provider directly, not Replit. Saved maps are stored by MapLibre on this device.
       </Text>
       <ActionButton label={busy ? 'Downloading…' : 'Download offline map'} icon="download" disabled={busy || !withinPolicy || (areaMode === 'custom' && !validBounds)} onPress={startDownload} testID="start-map-download" />
     </Panel>
     {error ? <Callout title="Map download status">{error}</Callout> : null}
     <Panel>
-      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 16 }}>Saved offline maps</Text>
+      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(16) }}>Saved offline maps</Text>
       {!packs.length ? <Text style={{ color: colors.mutedForeground }}>No offline map areas saved on this device yet.</Text> : null}
       {packs.map(pack => {
         const meta = pack.metadata ?? {};
@@ -259,13 +261,13 @@ function NativeTileManager({
           <Badge tone={status?.state === 'complete' ? 'good' : 'warning'}>{statusText(status)}</Badge>
           {status?.state === 'active' ? <ActionButton label="Pause download" secondary onPress={() => void pausePack(pack)} /> : null}
           {status?.state === 'inactive' && !tooLargeToResume ? <ActionButton label="Resume download" secondary onPress={() => void resumePack(pack)} /> : null}
-          {status?.state === 'inactive' && tooLargeToResume ? <Text style={{ color: colors.destructive, fontSize: 12 }}>This partial download exceeded its size limit and cannot be resumed. Delete it and choose a smaller area.</Text> : null}
+          {status?.state === 'inactive' && tooLargeToResume ? <Text style={{ color: colors.destructive, fontSize: ui.fs(14) }}>This partial download exceeded its size limit and cannot be resumed. Delete it and choose a smaller area.</Text> : null}
           {status?.state !== 'active' ? <ActionButton label="Delete offline map" icon="trash-2" secondary onPress={() => deletePack(pack)} testID={`delete-offline-map-${pack.id}`} /> : null}
         </View>;
       })}
       <ActionButton label="Refresh saved maps" secondary onPress={() => void refreshPacks()} />
     </Panel>
-    <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+    <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
       © OpenMapTiles · © OpenStreetMap contributors · Geoscience Australia CC BY 4.0 · NASA EOSDIS GIBS. Preset regions use rectangular extents and can include neighbouring areas. Map tiles are reference-only and may be incomplete, outdated, cloud-obscured, or unavailable. They do not replace official aviation documents.
     </Text>
   </View>;

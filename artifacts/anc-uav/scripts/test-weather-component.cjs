@@ -107,6 +107,7 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
       SectionHeading: 'SectionHeading',
     },
     '../hooks/useColors': { useColors: () => ({ foreground: 'black', mutedForeground: 'gray', destructive: 'red' }) },
+    '../hooks/useUi': { useUi: () => ({ fs: (n) => n, text: 1, tablet: false, unit: 'km', crew: 'solo' }) },
     '../context/NavigationContext': { useNavigation: () => ({ sharedPosition: null, setSharedPosition() {} }) },
     '../lib/location': {
       formatPositionSummary: p => ({ old: false, sourceLabel: 'GPS', coordsLabel: `${p.latitude}, ${p.longitude}`, accuracyLabel: p.accuracyM == null ? null : `±${Math.round(p.accuracyM)} m`, ageLabel: 'Just now', timeIso: p.capturedAt }),

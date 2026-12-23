@@ -17,6 +17,7 @@ import {
 import { CallButton } from '@/components/CallButton';
 import { DEMO_BANNER_TEXT, DEMO_REOC_RECORD } from '@/data/demo-reoc';
 import { useColors } from '@/hooks/useColors';
+import { useUi } from '@/hooks/useUi';
 import { cleanDialString, isEmergencyDialString } from '@/lib/ui-store';
 import {
   approvalExpiryStatus,
@@ -48,6 +49,7 @@ export default function ReocDetailsScreen() {
   const isDemo = rawDemo === '1';
   const reocParam = typeof rawReoc === 'string' ? rawReoc : '';
   const colors = useColors();
+  const ui = useUi();
   const { doc, hydrated, readBlocked, reconfirmationRequired, error } = useReocRecords();
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -358,10 +360,10 @@ export default function ReocDetailsScreen() {
 
       {deletePending ? (
         <Panel>
-          <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }} testID="reoc-delete-warning">
+          <Text style={{ color: colors.foreground, fontSize: ui.fs(16), fontWeight: '800' }} testID="reoc-delete-warning">
             Delete {deletePending.kind === 'record' ? `ReOC record "${deletePending.label}"` : `${deletePending.kind} "${deletePending.label}"`}?
           </Text>
-          <Text style={{ color: colors.mutedForeground, fontSize: 14 }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
             {deletePending.kind === 'record'
               ? 'Affected: this ReOC record and all of its people, contacts, approvals, and requirements will be removed from this device. Not affected: your operating profiles, standing agency frequencies, and flight procedures remain unchanged.'
               : 'Affected: this item will be removed from this ReOC record. Not affected: your operating profiles, other ReOC entries, agency frequencies, and flight procedures remain unchanged.'}
@@ -409,10 +411,10 @@ export default function ReocDetailsScreen() {
               </View>
             ) : (
               <>
-                <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
                   Operating agency: {record.operatingAgency || 'Not stated'}
                 </Text>
-                <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
                   ReOC holder: {record.reocHolder || 'Not stated'}
                 </Text>
                 {record.identity.legalName ? <Body>{`Legal name: ${record.identity.legalName}`}</Body> : null}
@@ -474,7 +476,7 @@ export default function ReocDetailsScreen() {
                     : 'muted';
               return (
                 <View key={op} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 4 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>{op}</Text>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>{op}</Text>
                   <Badge tone={tone}>{liveStatus}</Badge>
                 </View>
               );
@@ -497,7 +499,7 @@ export default function ReocDetailsScreen() {
           ) : null}
           {editingApprovalId && !isDemo ? (
             <Panel>
-              <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+              <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
                 {editingApprovalId === 'new' ? 'Add approval (Entered by you)' : 'Edit approval (resets to unconfirmed)'}
               </Text>
               <TextField label="Instrument number" value={aNum} onChangeText={setANum} placeholder="e.g. CASA.EVLOS.001" testID="reoc-approval-num" />
@@ -517,7 +519,7 @@ export default function ReocDetailsScreen() {
               return (
                 <Panel key={approval.id}>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                    <Text style={{ color: colors.foreground, fontSize: 16, fontWeight: '800' }}>{approval.instrumentNumber}</Text>
+                    <Text style={{ color: colors.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>{approval.instrumentNumber}</Text>
                     <Badge>{approval.allows}</Badge>
                     {approval.enteredByUser ? <Badge>Entered by you</Badge> : null}
                     {approval.revision ? <Badge>{`Revision ${approval.revision}`}</Badge> : null}
@@ -530,7 +532,7 @@ export default function ReocDetailsScreen() {
                       <Badge tone="warning">UNCONFIRMED</Badge>
                     )}
                   </View>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+                  <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                     Holder: {approval.holder}{approval.expiryDate ? ` · Expires ${approval.expiryDate}` : ''}
                   </Text>
                   {!isDemo && !readBlocked ? (
@@ -609,22 +611,22 @@ export default function ReocDetailsScreen() {
             record.keyPeople.map((person) => (
               <Panel key={person.id}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800', flex: 1 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800', flex: 1 }}>
                     {person.position}: {person.name}
                   </Text>
                   {person.enteredByUser ? <Badge>Entered by you</Badge> : null}
                   {person.possiblyOutOfDate ? <Badge tone="warning">POSSIBLY OUT OF DATE</Badge> : null}
                 </View>
-                <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                   {[person.arn ? `ARN ${person.arn}` : '', person.phone, person.sourceDocument].filter(Boolean).join(' · ')}
                 </Text>
                 {!isDemo && !readBlocked ? (
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable onPress={() => { setPPos(person.position); setPName(person.name); setPArn(person.arn); setPPhone(person.phone); setEditingPersonId(person.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
-                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(14) }}>Edit</Text>
                     </Pressable>
                     <Pressable onPress={() => setDeletePending({ kind: 'person', id: person.id, label: `${person.position}: ${person.name}` })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
-                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: ui.fs(14) }}>Delete</Text>
                     </Pressable>
                   </View>
                 ) : null}
@@ -677,15 +679,15 @@ export default function ReocDetailsScreen() {
                       }}
                     />
                   ) : (
-                    <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>{contact.nameOrRole}</Text>
+                    <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>{contact.nameOrRole}</Text>
                   )}
                   {!isDemo && !readBlocked ? (
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <Pressable onPress={() => { setCRole(contact.nameOrRole); setCNum(contact.number); setCWhen(contact.whenToUse); setEditingContactId(contact.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
-                        <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                        <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(14) }}>Edit</Text>
                       </Pressable>
                       <Pressable onPress={() => setDeletePending({ kind: 'contact', id: contact.id, label: contact.nameOrRole })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
-                        <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                        <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: ui.fs(14) }}>Delete</Text>
                       </Pressable>
                     </View>
                   ) : null}
@@ -722,24 +724,24 @@ export default function ReocDetailsScreen() {
             record.requirements.map((req) => (
               <Panel key={req.id}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                  <Text style={{ color: colors.foreground, fontSize: 14, fontWeight: '800', flex: 1 }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
                     {req.operation} · {req.heading}
                   </Text>
                   {req.enteredByUser ? <Badge>Entered by you</Badge> : null}
                 </View>
-                <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 20 }}>
+                <Text selectable style={{ color: colors.foreground, fontSize: ui.fs(14), lineHeight: ui.fs(20) }}>
                   {req.exactWording}
                 </Text>
-                <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                   {req.sourceDocument}{req.sourcePage ? ` · p. ${req.sourcePage}` : ''}
                 </Text>
                 {!isDemo && !readBlocked ? (
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Pressable onPress={() => { setROp(req.operation === 'Unsorted' ? 'VLOS' : req.operation); setRHeading(req.heading); setRWording(req.exactWording); setEditingReqId(req.id); }} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.ink }}>
-                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: 13 }}>Edit</Text>
+                      <Text style={{ color: colors.foreground, fontWeight: '800', fontSize: ui.fs(14) }}>Edit</Text>
                     </Pressable>
                     <Pressable onPress={() => setDeletePending({ kind: 'requirement', id: req.id, label: req.heading })} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderWidth: 2, borderColor: colors.destructive }}>
-                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: 13 }}>Delete</Text>
+                      <Text style={{ color: colors.destructive, fontWeight: '800', fontSize: ui.fs(14) }}>Delete</Text>
                     </Pressable>
                   </View>
                 ) : null}

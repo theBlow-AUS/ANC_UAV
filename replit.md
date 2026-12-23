@@ -1,45 +1,32 @@
-# [Project name]
+# Aviate.Navigate.Communicate (ANC UAV)
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Offline-first iOS RPAS/UAV field-reference mobile app built with Expo, React Native, TypeScript, and Expo Router in a pnpm monorepo.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/anc-uav run dev` — run the Expo dev server (managed by workflow `artifacts/anc-uav: expo`)
+- `pnpm run typecheck` — full TypeScript check across all workspace packages
+- `pnpm --filter @workspace/anc-uav run test:phase7` — run Phase 7 verification tests (21 `test:*` scripts live in `artifacts/anc-uav/package.json`)
+- `pnpm --filter @workspace/api-server run dev` — separate workspace API artifact (not used by ANC UAV at runtime)
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- pnpm workspaces, Node.js 24, TypeScript
+- Mobile app (`artifacts/anc-uav`): Expo SDK 58, React Native 0.88, Expo Router, AsyncStorage, expo-secure-store, expo-location, MapLibre (`@maplibre/maplibre-react-native`), fflate (local `.docx`/PDF extraction)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/anc-uav/app/(tabs)/` — Five main tabs: Aviate (`index.tsx`), Navigate (`navigate.tsx`), Comms (`comms.tsx`), Tools (`tools.tsx`), Settings (`settings.tsx`), with bottom bar on phone and left side rail on iPad (`_layout.tsx`)
+- `artifacts/anc-uav/app/` — Pushed stack routes (guided manual import, step-by-step ReOC setup, Traffic, ReOC details, Privacy, tools, settings) using shared fixed top-left `FixedBackBar`
+- `artifacts/anc-uav/components/` — Shared UI kit (`FieldKit.tsx` including `Screen`, `FixedBackBar`, `CheckRow`), `FirstUseIntro.tsx` (5-card welcome overlay), `SourceSheet.tsx`, `UavWeather.tsx`, map/manual review components
+- `artifacts/anc-uav/lib/` — Offline stores (`ui-store.ts`, `profile-store.ts`, `reoc-store.ts`, `flight-procedures.ts`, `agency-frequencies.ts`, `guided-import-store.ts`), manual extraction (`manual-suggestions.ts`, `manual-profile-candidates.ts`, `manual-reoc-extractor.ts`), local date helper (`local-date.ts`), weather/NOTAM/MET decoders
+- `Privacy/Privacy-Policy.md` & `Support/ANC-UAV-Support-Guide.md` — Public privacy policy and support guide
+- `docs/` — Phase specification records
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- **Offline-first, zero runtime Replit calls:** All core screens, profiles, ReOC records, agency frequencies, and manual analysis work offline on device. Direct third-party requests (Open-Meteo weather, map tiles, OurAirports GitHub CSVs, OpenAIP exports/API) occur only after explicit user actions.
+- **No silent activation or bulk accept:** Saving a profile, draft, or manual import never activates it automatically. Confirmed procedures confirm manual wording match only, never regulatory approval.
+- **Read-blocked write protection:** Unreadable or corrupted storage blocks writes and preserves raw device data until recovery.
+- **Provider Access disabled:** General Airservices/NAIPS credential UI stays off while preserving any existing device Keychain entries untouched. `000` is blocked from operational contacts.
+- **Separate ReOC personal records:** Key people, contacts, and CASA ARNs stay separate from ordinary profile backups and use a separate warned JSON export.

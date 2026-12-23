@@ -41,6 +41,7 @@ import {
 } from '../lib/manual-analysis-storage';
 import { isNativePdfExtractorAvailable } from '../lib/manual-extractor';
 import { useColors } from '../hooks/useColors';
+import { useUi } from '../hooks/useUi';
 
 function emptyMetadata(document: {
   title: string;
@@ -82,6 +83,7 @@ export default function ManualAnalysisScreen() {
     updateLocalDocument,
   } = useAppData();
   const colors = useColors();
+  const ui = useUi();
   const document = localDocuments.find((item) => item.id === documentId);
   const [draftState, setDraftState] = useState<{
     documentId: string;
@@ -583,7 +585,7 @@ export default function ManualAnalysisScreen() {
           editable={!processing}
           onChangeText={(value) => updateMetadata('rightsNote', value)}
           placeholder="Record the permission or licence basis"
-          style={{ minHeight: 84, paddingTop: 10, textAlignVertical: 'top', fontSize: 16 }}
+          style={{ minHeight: 84, paddingTop: 10, textAlignVertical: 'top', fontSize: ui.fs(16) }}
         />
         <CheckRow
           checked={metadata.rightsConfirmed}
@@ -598,7 +600,7 @@ export default function ManualAnalysisScreen() {
           sourceSuggestions.versions.length > 0 ||
           sourceSuggestions.dates.length > 0) ? (
           <View style={{ gap: 8, paddingTop: 8 }}>
-            <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '800' }}>
+            <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
               Suggested source details from extracted pages (tap to apply; never overwrites automatically)
             </Text>
             {sourceSuggestions.disagreements.map((note, idx) => (
@@ -619,7 +621,7 @@ export default function ManualAnalysisScreen() {
                     borderColor: colors.ink,
                   }}
                 >
-                  <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: '700' }}>
+                  <Text style={{ color: colors.foreground, fontSize: ui.fs(14), fontWeight: '700' }}>
                     Use {suggestion.field === 'manualTitle' ? 'title' : suggestion.field === 'manualVersion' ? 'revision' : 'date'}: {suggestion.value} ({suggestion.sourceLabel})
                   </Text>
                 </Pressable>
@@ -634,7 +636,7 @@ export default function ManualAnalysisScreen() {
           <Badge tone="warning">LOCAL FILE · DEVICE BACKUP MAY INCLUDE IT</Badge>
           {analysis ? <Badge tone="good">INDEXED</Badge> : null}
         </View>
-        <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>
+        <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
           PDF text extraction and scanned-page OCR run on the iOS device using PDFKit and Apple Vision. Word (.docx), Markdown, and plain-text manuals are read offline on both native devices and browser preview; legacy .doc files are rejected. Analysis is limited to 30 MB, 200 PDF pages and 900,000 extracted characters. Profile drafts leave missing figures blank rather than pre-filling starter defaults and never activate automatically. Text and review records are stored as ordinary app files, not encrypted credentials; they may be included in device backups.
         </Text>
         {isPdfDocument(document) && !nativePdfAvailable ? (
@@ -643,7 +645,7 @@ export default function ManualAnalysisScreen() {
           </Callout>
         ) : null}
         {Platform.OS === 'android' ? (
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 18 }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
             Android OCR is not part of this first implementation.
           </Text>
         ) : null}
@@ -674,13 +676,13 @@ export default function ManualAnalysisScreen() {
             testID="create-profile-draft-from-manual"
           />
         ) : analysis && reviewDirty ? (
-          <Text style={{ color: colors.mutedForeground, fontSize: 12, fontWeight: '700' }}>
+          <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
             Save review decisions before creating an operating profile draft from this manual.
           </Text>
         ) : null}
         {processing ? (
           <>
-            <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontSize: 13, fontWeight: '700' }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>
               {progress.totalPages
                 ? `Page ${progress.completedPages} of ${progress.totalPages}`
                 : 'Preparing local extraction…'}
@@ -784,10 +786,10 @@ export default function ManualAnalysisScreen() {
                 <Badge tone={activePack.id === pack.id ? 'good' : 'warning'}>
                   {activePack.id === pack.id ? 'ACTIVE CONTENT PACK' : 'UNVERIFIED LOCAL PACK'}
                 </Badge>
-                <Text style={{ color: colors.foreground, fontSize: 15, fontWeight: '800' }}>
+                <Text style={{ color: colors.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
                   {pack.name}
                 </Text>
-                <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>
+                <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14) }}>
                   {pack.version} · {pack.rules.length} reference entries · {pack.checklists.length} checklists
                 </Text>
                 <ActionButton
@@ -820,7 +822,7 @@ export default function ManualAnalysisScreen() {
 
       <SectionHeading title="Offline search" />
       <Panel>
-        <Text style={{ color: colors.mutedForeground, fontSize: 13, lineHeight: 19 }}>
+        <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(14), lineHeight: ui.fs(19) }}>
           Search the extracted text from this manual or search all analyzed manuals. Search matches are excerpts, not answers or operational guidance.
         </Text>
         <ActionButton
