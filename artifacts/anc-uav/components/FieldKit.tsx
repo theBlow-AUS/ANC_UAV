@@ -37,6 +37,39 @@ function Notch({ size = 16 }: { size?: number }) {
 }
 
 /** Shared fixed top bar with a consistent top-left Back button (>= 48x48 pt) below the safe area. */
+/** Pure helper: shrink an uppercase page title so its longest word never breaks mid-word on narrow phones (e.g. 375 px at XL). */
+export function fittedTitleFontSize(title: string, baseSize: number, availableWidth: number): number {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (!words.length || availableWidth <= 0) return baseSize;
+  const longestChars = Math.max(...words.map((w) => w.length));
+  // Uppercase display font averages ~0.68em per glyph on web/iOS; reserve margin for wide letters.
+  const maxByWord = Math.floor((availableWidth * 0.9) / (longestChars * 0.68));
+  return Math.max(20, Math.min(baseSize, maxByWord));
+}
+
+/** Pure helper: shrink Seg label font size so the longest option fits with horizontal padding. */
+export function fittedSegFontSize(labels: readonly string[], baseSize: number, availableWidth: number): number {
+  if (!labels.length || availableWidth <= 0) return baseSize;
+  const segWidth = availableWidth / labels.length - 18; // >=8px padding each side + border
+  if (segWidth <= 0) return baseSize;
+  const longestChars = Math.max(...labels.map((l) => l.trim().length), 1);
+  const maxByLabel = Math.floor(segWidth / (longestChars * 0.66));
+  return Math.max(12, Math.min(baseSize, maxByLabel));
+}
+
+/** Pure helper: resolve responsive column count so Settings/form grids stay 1 column on narrow widths. */
+export function responsiveGridCols(
+  requestedCols: number,
+  contentWidth: number,
+  minContentWidth = 0,
+  textScale = 1,
+): number {
+  if (requestedCols <= 1) return 1;
+  if (minContentWidth > 0 && contentWidth < minContentWidth) return 1;
+  if (textScale >= 1.3 && contentWidth < 460) return 1;
+  return requestedCols;
+}
+
 export function FixedBackBar({
   title,
   showTitle = false,
@@ -187,6 +220,10 @@ export function Screen({
   };
 
   const contentMaxWidth = narrow ? 760 : 1100;
+  const horizontalPad = ui.tablet ? 28 : 14;
+  const railOffset = ui.rail ? 108 : 0;
+  const availableTitleWidth = Math.min(contentMaxWidth, Math.max(220, ui.width - railOffset - horizontalPad * 2));
+  const titleFontSize = fittedTitleFontSize(title, ui.fs(ui.tablet ? 48 : 38), availableTitleWidth);
   const scrollBody = (
     <View style={{ width: '100%', maxWidth: contentMaxWidth }}>
       <View style={s.headingRow}>
@@ -202,7 +239,12 @@ export function Screen({
               {eyebrow ?? 'ANC UAV'}
             </Text>
           </View>
-          <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 48 : 38), lineHeight: Math.ceil(ui.fs(ui.tablet ? 48 : 38) * 1.15) }]}>{title}</Text>
+          <Text
+            accessibilityRole="header"
+            style={[s.title, { color: c.foreground, fontSize: titleFontSize, lineHeight: Math.ceil(titleFontSize * 1.15) }]}
+          >
+            {title}
+          </Text>
           {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{subtitle}</Text> : null}
         </View>
       </View>
@@ -409,12 +451,49 @@ export function Panel({ children, style }: { children: ReactNode; style?: object
   );
 }
 
-/** Responsive grid: `cols` equal columns with gutters. */
-export function Grid({ cols, gap = 10, children }: { cols: number; gap?: number; children: ReactNode }) {
+/** Responsive grid: `cols` equal columns with gutters; equal-height rows and automatic 1-col collapse on narrow widths. */
+export function Grid({
+  cols,
+  gap = 10,
+  minContentWidth = 0,
+  children,
+}: {
+  cols: number;
+  gap?: number;
+  minContentWidth?: number;
+  children: ReactNode;
+}) {
+  const ui = useUi();
+  const contentWidth = ui.rail ? ui.width - 108 : ui.width;
+  const effectiveCols = responsiveGridCols(cols, contentWidth, minContentWidth, ui.text);
+  const items = Children.toArray(children);
+  if (effectiveCols <= 1) {
+    return <View style={{ marginBottom: 6 }}>{items}</View>;
+  }
+  const rows: ReactNode[][] = [];
+  for (let i = 0; i < items.length; i += effectiveCols) {
+    rows.push(items.slice(i, i + effectiveCols));
+  }
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -gap / 2, marginBottom: 6 }}>
-      {Children.toArray(children).map((ch, i) => (
-        <View key={i} style={{ width: `${100 / cols}%` as `${number}%`, paddingHorizontal: gap / 2 }}>{ch}</View>
+    <View style={{ marginBottom: 6 }}>
+      {rows.map((row, rIdx) => (
+        <View
+          key={rIdx}
+          style={{ flexDirection: 'row', alignItems: 'stretch', marginHorizontal: -gap / 2 }}
+        >
+          {row.map((ch, cIdx) => (
+            <View
+              key={cIdx}
+              style={{
+                width: `${100 / effectiveCols}%` as `${number}%`,
+                paddingHorizontal: gap / 2,
+                alignItems: 'stretch',
+              }}
+            >
+              {ch}
+            </View>
+          ))}
+        </View>
       ))}
     </View>
   );
@@ -484,6 +563,10 @@ export function Hazard({ title, children }: { title: string; children: string })
 export function Seg<T extends string | number>({ options, value, onChange, label }: { options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; label?: string }) {
   const c = useColors();
   const ui = useUi();
+  const horizontalPad = ui.tablet ? 28 : 14;
+  const railOffset = ui.rail ? 108 : 0;
+  const availableWidth = Math.min(1100, Math.max(220, ui.width - railOffset - horizontalPad * 2));
+  const segFontSize = fittedSegFontSize(options.map(([, text]) => text), ui.fs(19), availableWidth);
   return (
     <View style={{ marginBottom: 12, gap: 4 }}>
       {label ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '700' }}>{label}</Text> : null}
@@ -492,8 +575,15 @@ export function Seg<T extends string | number>({ options, value, onChange, label
           const on = k === value;
           return (
             <Pressable key={String(k)} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onChange(k)}
-              style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.ink : 'transparent', paddingHorizontal: 6 }}>
-              <Text style={{ color: on ? c.background : c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: ui.fs(19), textTransform: 'uppercase' }}>{text}</Text>
+              style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.ink : 'transparent', paddingHorizontal: 8, paddingVertical: 6 }}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.65}
+                style={{ color: on ? c.background : c.foreground, fontFamily: DISPLAY, fontWeight: '800', fontSize: segFontSize, textTransform: 'uppercase' }}
+              >
+                {text}
+              </Text>
             </Pressable>
           );
         })}

@@ -66,7 +66,7 @@ export default function SettingsScreen() {
         ANC UAV does not place emergency calls. Use your device’s native emergency-calling feature; saved contacts are for operational calls only.
       </Callout>
 
-      <Grid cols={2}>
+      <Grid cols={2} minContentWidth={700}>
         <ListRow
           title="How I fly"
           value={`${sourceLabel}${ui.hideDemo ? ' · Demo hidden' : ''}`}

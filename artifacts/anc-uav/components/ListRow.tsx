@@ -27,6 +27,7 @@ export function ListRow({
       testID={testID}
       onPress={onPress}
       style={{
+        flex: 1,
         minHeight: 60,
         flexDirection: 'row',
         alignItems: 'center',
@@ -43,7 +44,7 @@ export function ListRow({
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800' }}>{title}</Text>
         {value ? (
-          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '600' }} numberOfLines={2}>
+          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '600' }} numberOfLines={2}>
             {value}
           </Text>
         ) : null}

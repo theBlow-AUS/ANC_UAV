@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View, StyleSheet } from 'react-native';
-import Svg, { Circle, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
 import type { MapBounds, NavigationPack } from '../data/navigation-pack';
 import { useColors } from '../hooks/useColors';
 import { useUi } from '../hooks/useUi';
@@ -89,7 +89,8 @@ export function ReferenceMap({ pack, origin, destination, onSelect, onBoundsChan
         {a && b ? <Line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={colors.primary} strokeWidth={2} strokeDasharray="5 3" /> : null}
         {a ? <><Circle cx={a.x} cy={a.y} r={6} fill={colors.primary} /><SvgText x={a.x + 8} y={a.y} fill={colors.foreground}>A</SvgText></> : null}
         {b ? <><Circle cx={b.x} cy={b.y} r={6} fill={colors.destructive} /><SvgText x={b.x + 8} y={b.y} fill={colors.foreground}>B</SvgText></> : null}
-        <SvgText x={8} y={18} fill={colors.foreground} fontSize={12}>N ↑ · WGS84</SvgText>
+        <Rect x={4} y={4} width={96} height={20} rx={3} fill={colors.background} fillOpacity={0.94} stroke={colors.border} strokeWidth={1} />
+        <SvgText x={10} y={18} fill={colors.foreground} fontSize={12} fontWeight="700">N ↑ · WGS84</SvgText>
       </Svg>
     </View>
     <Text style={{ color: colors.mutedForeground, fontSize: ui.fs(12), lineHeight: ui.fs(17) }}>

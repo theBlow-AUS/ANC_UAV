@@ -41,7 +41,7 @@ export function TrafficBar() {
           opacity: pressed ? 0.85 : 1,
         })}
       >
-        <Feather name="alert-triangle" size={22} color={c.signal} />
+        <Feather name="alert-triangle" size={22} color={c.inkAccent} />
         <Text
           style={{
             color: c.background,

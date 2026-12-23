@@ -4,6 +4,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { FirstUseIntro } from '@/components/FirstUseIntro';
+import { useColors } from '@/hooks/useColors';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppDataProvider } from '../context/AppDataContext';
@@ -16,8 +17,9 @@ export const unstable_settings = { anchor: '(tabs)' };
 SplashScreen.preventAutoHideAsync();
 
 function RootLayoutNav() {
+  const c = useColors();
   return (
-    <Stack screenOptions={{ headerShown: false, headerBackTitle: 'Back' }}>
+    <Stack screenOptions={{ headerShown: false, headerBackTitle: 'Back', contentStyle: { backgroundColor: c.background } }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="library" />
       <Stack.Screen name="map" />
@@ -40,8 +42,8 @@ function RootLayoutNav() {
       <Stack.Screen name="tool-notam" />
       <Stack.Screen name="tool-met" />
       <Stack.Screen name="tool-distance-bearing" />
-      <Stack.Screen name="tool-aerodrome" />
       <Stack.Screen name="tool-wind" />
+      <Stack.Screen name="tool-aerodrome" />
       <Stack.Screen name="settings-how-i-fly" />
       <Stack.Screen name="settings-profiles" />
       <Stack.Screen name="settings-contacts" />

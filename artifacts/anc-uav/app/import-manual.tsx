@@ -932,7 +932,7 @@ export default function ImportManualScreen() {
               borderColor: c.ink,
             }}
           >
-            <Text style={{ color: state.step === s.num ? c.background : c.foreground, fontSize: ui.fs(12), fontWeight: '800' }}>
+            <Text style={{ color: state.step === s.num ? c.background : s.num < state.step ? c.onSignal : c.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
               {s.label}
             </Text>
           </View>

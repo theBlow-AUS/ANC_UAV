@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import { Platform, type ColorValue } from 'react-native';
+import { Platform, View, type ColorValue } from 'react-native';
 import { DISPLAY } from '@/components/FieldKit';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
@@ -18,13 +18,16 @@ export default function TabLayout() {
   const web = Platform.OS === 'web';
   return (
     <Tabs
-      screenOptions={{
+      screenOptions={() => ({
         headerShown: false,
         tabBarPosition: ui.rail ? 'left' : 'bottom',
         tabBarVariant: ui.rail ? 'material' : 'uikit',
         tabBarActiveTintColor: c.onSignal,
         tabBarInactiveTintColor: c.foreground,
         tabBarActiveBackgroundColor: c.signal,
+        tabBarInactiveBackgroundColor: c.background,
+        tabBarBackground: () => <View style={{ flex: 1, backgroundColor: c.background }} />,
+        sceneStyle: { backgroundColor: c.background },
         tabBarLabelStyle: {
           fontFamily: DISPLAY,
           fontWeight: '800',
@@ -40,7 +43,7 @@ export default function TabLayout() {
           ...(web && !ui.rail ? { height: 78 } : null),
           ...(ui.rail ? { minWidth: 108 } : null),
         },
-      }}
+      })}
     >
       <Tabs.Screen name="index" options={{ title: 'Aviate', tabBarIcon: icon('send') }} />
       <Tabs.Screen name="navigate" options={{ title: 'Navigate', tabBarIcon: icon('compass') }} />

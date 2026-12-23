@@ -9,14 +9,14 @@ const colors = {
     tint: '#0A0A08', primary: '#0A0A08', primaryForeground: '#FFB400', secondary: '#DCDCD2', secondaryForeground: '#0A0A08',
     muted: '#EDEDE6', mutedForeground: '#3B3B36', accent: '#FFB400', accentForeground: '#0A0A08',
     destructive: '#C40000', destructiveForeground: '#FBFAF4', go: '#007A33', goForeground: '#FBFAF4',
-    border: '#0A0A08', input: '#0A0A08', ink: '#0A0A08',
+    border: '#0A0A08', input: '#0A0A08', ink: '#0A0A08', inkAccent: '#FFB400', inkDivider: 'rgba(251,250,244,0.28)',
   },
   dark: {
     ...base, text: '#F4F1E8', foreground: '#F4F1E8', background: '#070708', card: '#15161A', cardForeground: '#F4F1E8',
     tint: '#FFB400', primary: '#FFB400', primaryForeground: '#0A0A08', secondary: '#23252B', secondaryForeground: '#F4F1E8',
     muted: '#15161A', mutedForeground: '#A9A79D', accent: '#FFB400', accentForeground: '#0A0A08',
     destructive: '#FF4A3D', destructiveForeground: '#0A0A08', go: '#2BE06E', goForeground: '#0A0A08',
-    border: '#686B78', input: '#F4F1E8', ink: '#F4F1E8',
+    border: '#686B78', input: '#F4F1E8', ink: '#F4F1E8', inkAccent: '#0A0A08', inkDivider: 'rgba(10,10,8,0.28)',
   },
   radius: 0,
 };

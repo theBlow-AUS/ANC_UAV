@@ -76,10 +76,10 @@ export default function TrafficScreen() {
               testID="traffic-action-card"
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Feather name="alert-triangle" size={22} color={c.signal} />
+                <Feather name="alert-triangle" size={22} color={c.inkAccent} />
                 <Text
                   style={{
-                    color: c.signal,
+                    color: c.inkAccent,
                     fontFamily: DISPLAY,
                     fontWeight: '800',
                     fontSize: ui.fs(16),
@@ -100,11 +100,11 @@ export default function TrafficScreen() {
               {content.procedureTitle ? (
                 <Text
                   style={{
-                    color: c.signal,
+                    color: c.inkAccent,
                     fontSize: ui.fs(15),
                     fontWeight: '800',
                     borderBottomWidth: 1,
-                    borderBottomColor: 'rgba(255,255,255,0.22)',
+                    borderBottomColor: c.inkDivider,
                     paddingBottom: 6,
                   }}
                   testID="traffic-procedure-title"

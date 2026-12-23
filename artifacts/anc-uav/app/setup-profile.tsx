@@ -561,7 +561,7 @@ export default function SetupProfileScreen() {
               borderColor: c.ink,
             }}
           >
-            <Text style={{ color: step === s ? c.background : c.foreground, fontSize: ui.fs(12), fontWeight: '800' }}>
+            <Text style={{ color: step === s ? c.background : s < step ? c.onSignal : c.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
               {STEP_LABELS[s]}
             </Text>
           </View>
