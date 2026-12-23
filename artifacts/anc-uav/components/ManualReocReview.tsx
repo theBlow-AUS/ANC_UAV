@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, Panel, SectionHeading, TextField } from '@/components/FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, Panel, SectionHeading, TextField } from '@/components/FieldKit';
 import type { ManualAnalysisIndex } from '@/data/types';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -22,33 +22,20 @@ import { reocStore } from '@/lib/reoc-store';
 function DecisionRow({
   decision,
   onSelect,
-  includeLabel = 'Include',
-  skipLabel = 'Skip',
+  includeLabel = 'Keep this item',
 }: {
   decision?: ReocReviewDecision;
   onSelect: (value: ReocReviewDecision) => void;
   includeLabel?: string;
   skipLabel?: string;
 }) {
+  const included = decision === 'include';
   return (
-    <View style={{ flexDirection: 'row', gap: 8 }}>
-      <View style={{ flex: 1 }}>
-        <ActionButton
-          label={decision === 'include' ? `${includeLabel}d` : includeLabel}
-          icon={decision === 'include' ? 'check-circle' : 'plus'}
-          secondary={decision !== 'include'}
-          onPress={() => onSelect('include')}
-        />
-      </View>
-      <View style={{ flex: 1 }}>
-        <ActionButton
-          label={decision === 'skip' ? `${skipLabel}ped` : skipLabel}
-          icon="slash"
-          secondary={decision !== 'skip'}
-          onPress={() => onSelect('skip')}
-        />
-      </View>
-    </View>
+    <CheckRow
+      checked={included}
+      onPress={() => onSelect(included ? 'skip' : 'include')}
+      label={includeLabel}
+    />
   );
 }
 

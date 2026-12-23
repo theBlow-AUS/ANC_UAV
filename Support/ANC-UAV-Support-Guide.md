@@ -4,7 +4,7 @@
 
 **For:** The current iOS-first RPAS/UAV reference app
 
-**Last updated:** 22 December 2026
+**Last updated:** 23 December 2026
 
 **Support:** [support@ignisse.app](mailto:support@ignisse.app)
 
@@ -21,16 +21,15 @@
 1. Open **Settings → Display** and choose your display mode, text size, preferred default distance unit, and **Solo** or **Multi-Crew** priority order.
 2. Open **Settings → Profiles → Manage** and make a profile for the operator/ReOC and manual that apply to your operation. Follow [Build profiles for your ReOC](#4-build-profiles-for-your-reoc) below.
 3. In Settings, review **Content & privacy**, the operating source chooser (**Recreational**, **Demo ReOC**, or **My ReOC profile**), standing **Agency frequencies**, and local documents. New installs start neutrally on **Recreational** (CASA basic rules summary) with no starter profile or preset aircraft.
-4. Use the tabs at the bottom of the screen:
+4. Use the five tabs at the bottom of the screen (or the left side rail on iPad):
 
 | Tab | What it is for |
 | --- | --- |
-| **Aviate** | The selected profile's operator-entered limits and aircraft distances; the optional local UAV weather panel; and a traffic-call-script shortcut. |
-| **Navigate** | Navigation reference material, map measurements and navigation tools. |
-| **Comms** | Radio scripts, separate incident/statewide FCTAF references, airport frequencies and spatial lookup. |
-| **Map** | Tap-to-measure reference map, optional GPS measurement, downloadable map layers and the OpenAIP reference overlay. |
-| **Tools** | On-device NOTAM and MET reading aids, distance conversion, coordinate distance/bearing, and comparison tools. |
-| **Settings** | Profiles, contacts, appearance, units, crew mode, content library and privacy information. |
+| **Aviate** | The selected operating source's height/distance limits, aircraft distances, optional local UAV weather, and a one-tap TRAFFIC shortcut. |
+| **Navigate** | Interactive tap-to-measure reference map, optional GPS measurement, downloadable map layers, OpenAIP overlay, and navigation references. |
+| **Comms** | Radio scripts, standing agency frequencies, separate incident/statewide FCTAF references, airport frequencies, and spatial lookup. |
+| **Tools** | On-device NOTAM and MET reading aids, distance conversion, coordinate distance/bearing, aerodrome comparison, and wind check. |
+| **Settings** | How you fly, profiles and ReOC records, agency frequencies, contacts, display, data/storage, privacy & about, and replaying the 5-card welcome intro. |
 
 Most sections expand or collapse. Closing a section does not necessarily clear its input; use that tool's **Clear text** control where provided.
 
@@ -156,15 +155,13 @@ ANC UAV has no emergency-call button or 000 calling function. Saved contacts are
 
 Use **Settings → Content & privacy → Packs and library** for installed content and documents. Local navigation packs are separate from Map's managed OpenAIP downloads.
 
-### Import, analyze and search a manual offline
+### Guided manual import, manuals over 200 pages, and search
 
-1. In **Settings → Content & privacy → Packs and library**, choose **Choose a local file** and select a PDF, Word (`.docx`), Markdown, or plain-text file. Legacy binary `.doc` files and other formats are rejected clearly (save `.doc` as `.docx` or PDF first). The current import limit is 30 MB; text files are limited to 180,000 characters; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. PDF analysis is capped at 200 pages and 900,000 extracted characters.
-2. Open the imported file and choose **Analyze on device**. Enter the operator name, optional ReOC label, manual title and revision, issuer, country/region, effective-date note and the basis for keeping the file offline. Confirm that you are permitted to store it.
-3. Choose **Extract and analyze**. Word (`.docx`), Text, and Markdown are read locally on both native devices and browser preview. In a compiled iOS app, PDFKit reads embedded text and Apple Vision recognizes scanned pages on the device. The app does not upload manuals or use a cloud AI/OCR service. Expo Go and browser preview cannot run the native PDF/OCR path; Android OCR is not included in this first implementation.
-4. Review each suggested rule, procedure, checklist item, communications reference or operating figure. Open a suggestion to compare its exact extracted passage, page/section or Word-heading reference, and any possible differing figure. OCR and keyword matching can be wrong or incomplete. Edit, accept or discard each suggestion; acceptance is your review decision, not verification or approval.
-5. Choose **Save accepted entries as a local pack** to create a separate unverified version. The pack is stored locally and is not activated automatically. After saving review decisions, you can optionally review extracted profile figures (with missing values left blank and no bulk accept) or extract a separate ReOC record / CASA instrument with one-by-one contact review.
-6. Choose **Search analyzed manuals** to search every available local index by words. Results show the manual and source page/section; read the original source before relying on a match.
-7. **Remove local file** in the Library deletes the imported source and extracted search index. Saved reviewed packs are separate: remove them individually from the manual-analysis screen or Library. An active pack must be changed explicitly before removal; the app never switches packs automatically. Ordinary files may be included in device backups; the app does not claim these files are encrypted or excluded from backup.
+1. Open **Settings → Profiles and ReOC → Import operations manual** (or open **Import a manual** from the 5-card welcome intro) to start guided import. Choose a PDF, Word (`.docx`), Markdown, or plain-text file. Legacy binary `.doc` files are rejected clearly (save `.doc` as `.docx` or PDF first). The current import limit is 30 MB; `.docx` archives enforce entry-count and 25 MB unzipped safety caps and ignore macros and external links. Manuals over 200 pages can be read in user-chosen page parts (up to 200 pages per part) on the device.
+2. Confirm you are permitted to keep the copy on your device, then classify what the file is (**My operator's manual**, another operator's manual, template, or guidance/report). Only your own operator's manual can fill a profile, ReOC record, agency frequencies, or procedures.
+3. Word (`.docx`), Text, and Markdown are read locally on both native devices and browser preview. In the compiled iOS app, PDFKit reads embedded text and Apple Vision recognizes scanned pages on the device. The app does not upload manuals or use a cloud AI/OCR service.
+4. Review figures, aircraft distances, key people, contacts (`000` blocked), standing agency frequencies, CASA approvals, requirements, and procedures one by one using the checkboxes. There is no bulk accept, and saving never activates a profile automatically.
+5. ReOC records and operator contacts are kept locally on the device, separate from ordinary profile backups. Use **Replay welcome intro** in **Settings** or **Privacy and about** to view the 5-card guide again at any time.
 
 Use **Reference snapshots & updates** only for material you are authorised to store offline. Obtain it through the provider's permitted channel, confirm the rights and intended use for your operator, and then import the local manifest and matching file. The import is not an Airservices or NAIPS download; it does not bypass a sign-in, grant storage rights or verify the file. Dates, source and permission statements remain user-supplied and unverified. See [Authorized local reference snapshots](../artifacts/anc-uav/content-packs/REFERENCE_SNAPSHOTS.md) before importing.
 

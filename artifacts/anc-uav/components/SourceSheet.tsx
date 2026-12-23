@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActionButton, Badge, DISPLAY, Panel } from '@/components/FieldKit';
+import { ActionButton, Badge, CheckRow, DISPLAY, Panel } from '@/components/FieldKit';
 import { useEffectiveOperatingSource } from '@/components/SourceChooser';
 import { DEMO_BANNER_TEXT, DEMO_OPERATOR, DEMO_PROFILE_NAME } from '@/data/demo-reoc';
 import { useColors } from '@/hooks/useColors';
@@ -165,10 +165,10 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
                   <View style={{ flex: 1 }}>
-                    <ActionButton label={busy ? 'Switching…' : 'Confirm switch'} icon="check" disabled={busy} onPress={confirmPending} testID="source-confirm-switch" />
+                    <ActionButton secondary label="Cancel" onPress={() => { setPending(null); setSwitchError(null); }} testID="source-cancel-switch" />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <ActionButton secondary label="Cancel" onPress={() => { setPending(null); setSwitchError(null); }} testID="source-cancel-switch" />
+                    <ActionButton label={busy ? 'Switching…' : 'Confirm switch'} icon="check" disabled={busy} onPress={confirmPending} testID="source-confirm-switch" />
                   </View>
                 </View>
               </Panel>
@@ -176,10 +176,11 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
 
             <Panel>
               <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), fontWeight: '800' }}>CHOOSE SOURCE</Text>
-              <ActionButton
-                secondary={source !== 'recreational'}
+              <CheckRow
+                variant="radio"
+                checked={source === 'recreational'}
                 label="Recreational (CASA basic rules)"
-                icon="compass"
+                detail="Standard CASA excluded/recreational limits."
                 testID="sheet-source-recreational"
                 onPress={() =>
                   setPending({
@@ -191,10 +192,11 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                 }
               />
               {!ui.hideDemo ? (
-                <ActionButton
-                  secondary={source !== 'demo'}
+                <CheckRow
+                  variant="radio"
+                  checked={source === 'demo'}
                   label="Demo ReOC (not for flight)"
-                  icon="eye"
+                  detail="Read-only invented example profile."
                   testID="sheet-source-demo"
                   onPress={() =>
                     setPending({
@@ -205,10 +207,11 @@ export function SourceBar({ initialOpen = false }: { initialOpen?: boolean }) {
                   }
                 />
               ) : null}
-              <ActionButton
-                secondary={source !== 'reoc'}
+              <CheckRow
+                variant="radio"
+                checked={source === 'reoc'}
                 label="My ReOC profile"
-                icon="user"
+                detail={active ? `${active.profile.reoc} · ${active.profile.name} v${active.version.label}` : 'Select a saved profile below.'}
                 testID="sheet-source-reoc"
                 onPress={() =>
                   setPending({

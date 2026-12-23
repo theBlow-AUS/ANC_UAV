@@ -1,6 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform, Share } from 'react-native';
+import { getLocalDateIso } from './local-date';
 import type { AgencyFrequency } from './agency-frequencies';
 import {
   TRANSFER_MAX_CHARS,
@@ -17,7 +18,7 @@ export async function shareProfileBackup(
 ): Promise<'shared' | 'dismissed'> {
   const text = exportProfilesWithFrequencies(doc, agencyFrequencies);
   if (!FileSystem.cacheDirectory) throw new Error('Device storage is not available for the backup file.');
-  const uri = `${FileSystem.cacheDirectory}anc-uav-reoc-profiles-${new Date().toISOString().slice(0, 10)}.json`;
+  const uri = `${FileSystem.cacheDirectory}anc-uav-reoc-profiles-${getLocalDateIso()}.json`;
   await FileSystem.writeAsStringAsync(uri, text);
   try {
     const result = await Share.share(Platform.OS === 'ios' ? { url: uri } : { message: text, title: 'ANC UAV profiles and frequencies' });

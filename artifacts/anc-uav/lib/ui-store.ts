@@ -18,6 +18,7 @@ export type UiState = {
   operatingSourceExplicit: boolean;
   hideDemo: boolean;
   starterNoticeDismissed: boolean;
+  introSeen: boolean;
   viewMode: ViewMode;
   viewModeExplicit: boolean;
   existingInstall: boolean;
@@ -85,6 +86,7 @@ function sanitize(raw: unknown): Partial<UiState> {
   if (typeof r.operatingSourceExplicit === 'boolean') out.operatingSourceExplicit = r.operatingSourceExplicit;
   if (typeof r.hideDemo === 'boolean') out.hideDemo = r.hideDemo;
   if (typeof r.starterNoticeDismissed === 'boolean') out.starterNoticeDismissed = r.starterNoticeDismissed;
+  if (typeof r.introSeen === 'boolean') out.introSeen = r.introSeen;
   if (r.viewMode === 'simple' || r.viewMode === 'full') out.viewMode = r.viewMode;
   if (typeof r.viewModeExplicit === 'boolean') out.viewModeExplicit = r.viewModeExplicit;
   if (typeof r.existingInstall === 'boolean') {
@@ -106,6 +108,7 @@ let state: UiState = {
   operatingSourceExplicit: false,
   hideDemo: false,
   starterNoticeDismissed: false,
+  introSeen: false,
   viewMode: 'simple',
   viewModeExplicit: false,
   existingInstall: false,
@@ -128,6 +131,7 @@ function persisted() {
     operatingSourceExplicit,
     hideDemo,
     starterNoticeDismissed,
+    introSeen,
     viewMode,
     viewModeExplicit,
     existingInstall,
@@ -142,6 +146,7 @@ function persisted() {
     operatingSourceExplicit,
     hideDemo,
     starterNoticeDismissed,
+    introSeen,
     viewMode,
     viewModeExplicit,
     existingInstall,

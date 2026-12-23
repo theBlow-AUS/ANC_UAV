@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import { useNavigation } from '../context/NavigationContext';
 import { Accordion } from './Accordion';
-import { ActionButton, Badge, Callout, Panel, SectionHeading } from './FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, Panel, SectionHeading } from './FieldKit';
 import { useColors } from '../hooks/useColors';
 import {
   formatPositionSummary,
@@ -211,13 +211,13 @@ export function UavWeather() {
       </> : <Text style={small}>{snapshot ? 'Saved forecast has no current or upcoming hours left. Refresh when online.' : 'No saved weather yet. Nothing is sent until you accept non-commercial terms and tap Refresh forecast.'}</Text>}
       {error ? <Text accessibilityRole="alert" style={{ color: c.destructive, fontSize: 14, fontWeight: '700' }}>{error}</Text> : null}
       {permission?.status === 'denied' && !permission.canAskAgain ? <ActionButton label="Open device Settings" icon="settings" secondary onPress={() => void Linking.openSettings()} testID="weather-open-settings" /> : null}
-      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: accepted }} onPress={toggleConsent} testID="weather-consent"
-        style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, minHeight: 48 }}>
-        <Feather name={accepted ? 'check-square' : 'square'} size={22} color={c.foreground} />
-        <Text style={{ ...body, flex: 1 }}>
-          I understand this uses Open-Meteo’s free API for non-commercial use only, and sends my shared position rounded to 0.001° (~110 m) directly to api.open-meteo.com when I tap Refresh forecast.
-        </Text>
-      </Pressable>
+      <CheckRow
+        checked={accepted}
+        onPress={toggleConsent}
+        testID="weather-consent"
+        label="Allow Open-Meteo non-commercial forecast requests"
+        detail="Sends my shared position rounded to 0.001° (~110 m) directly to api.open-meteo.com when I tap Refresh forecast."
+      />
       <ActionButton label={busy ? 'Fetching forecast' : 'Refresh forecast (non-commercial)'} icon="cloud" onPress={refresh} disabled={!accepted || !ready || busy || unreadable} testID="weather-refresh" />
       <ActionButton label="Clear saved weather" icon="trash-2" secondary onPress={clear} disabled={busy || (!snapshot && !accepted && !unreadable)} testID="weather-clear" />
       <Text style={small}>Source: Open-Meteo Weather Forecast API (CC BY 4.0, non-commercial free tier). No account, API key, Replit server or commercial-licence warranty.</Text>

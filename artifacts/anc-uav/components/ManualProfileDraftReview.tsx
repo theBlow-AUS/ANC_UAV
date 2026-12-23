@@ -5,6 +5,7 @@ import {
   Badge,
   Body,
   Callout,
+  CheckRow,
   Panel,
   SectionHeading,
   TextField,
@@ -341,50 +342,19 @@ export function ManualProfileDraftReview({
             </View>
           ) : null}
 
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Pressable
-              onPress={() => setTargetMode('new')}
-              style={{
-                flex: 1,
-                padding: 12,
-                borderWidth: 2,
-                borderColor: colors.ink,
-                backgroundColor: targetMode === 'new' ? colors.ink : 'transparent',
-              }}
-            >
-              <Text
-                style={{
-                  color: targetMode === 'new' ? colors.background : colors.foreground,
-                  fontWeight: '800',
-                  textAlign: 'center',
-                }}
-              >
-                New profile
-              </Text>
-            </Pressable>
-            <Pressable
-              disabled={!doc || doc.profiles.length === 0}
-              onPress={() => setTargetMode('version')}
-              style={{
-                flex: 1,
-                padding: 12,
-                borderWidth: 2,
-                borderColor: colors.ink,
-                opacity: !doc || doc.profiles.length === 0 ? 0.45 : 1,
-                backgroundColor: targetMode === 'version' ? colors.ink : 'transparent',
-              }}
-            >
-              <Text
-                style={{
-                  color: targetMode === 'version' ? colors.background : colors.foreground,
-                  fontWeight: '800',
-                  textAlign: 'center',
-                }}
-              >
-                New version of existing
-              </Text>
-            </Pressable>
-          </View>
+          <CheckRow
+            variant="radio"
+            checked={targetMode === 'new'}
+            onPress={() => setTargetMode('new')}
+            label="New profile"
+          />
+          <CheckRow
+            variant="radio"
+            checked={targetMode === 'version'}
+            disabled={!doc || doc.profiles.length === 0}
+            onPress={() => setTargetMode('version')}
+            label="New version of existing profile"
+          />
 
           {targetMode === 'version' && doc?.profiles.length ? (
             <View style={{ gap: 6 }}>

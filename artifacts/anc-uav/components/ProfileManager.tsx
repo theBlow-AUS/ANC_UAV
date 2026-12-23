@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, DISPLAY, Panel, SectionHeading } from '@/components/FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, DISPLAY, Panel, SectionHeading } from '@/components/FieldKit';
 import { operationText } from '@/components/ActiveProfile';
 import { ProfileTransfer } from '@/components/ProfileTransfer';
 import { ProfileForm, type FormMode } from '@/components/ProfileForm';
@@ -289,21 +289,19 @@ export function ProfileManager({
               {carryOver.candidates.map((entry) => {
                 const checked = Boolean(carryOver.selected[entry.id]);
                 return (
-                  <Pressable
+                  <CheckRow
                     key={entry.id}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked }}
+                    checked={checked}
                     onPress={() => setCarryOver({ ...carryOver, selected: { ...carryOver.selected, [entry.id]: !checked } })}
-                    style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}
-                  >
-                    <Badge tone={checked ? 'good' : 'muted'}>{checked ? 'COPY' : 'SKIP'}</Badge>
-                    <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                      {PROCEDURE_SITUATION_LABELS[entry.situation]} ({entry.operationType}) — {entry.document || 'Manual'}
-                    </Text>
-                  </Pressable>
+                    label={`Copy ${PROCEDURE_SITUATION_LABELS[entry.situation]} (${entry.operationType})`}
+                    detail={entry.document || 'Manual'}
+                  />
                 );
               })}
               <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton secondary label="Cancel" onPress={() => setCarryOver(null)} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <ActionButton
                     label="Carry selected"
@@ -315,9 +313,6 @@ export function ProfileManager({
                       else setFailure(res.error);
                     }}
                   />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <ActionButton secondary label="Skip all" onPress={() => setCarryOver(null)} />
                 </View>
               </View>
             </Panel>

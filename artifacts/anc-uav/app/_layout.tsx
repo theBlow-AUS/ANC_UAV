@@ -3,6 +3,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { FirstUseIntro } from '@/components/FirstUseIntro';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppDataProvider } from '../context/AppDataContext';
@@ -64,6 +65,7 @@ export default function RootLayout() {
               <OpenAipProvider>
                 <NavigationProvider>
                   <RootLayoutNav />
+                  <FirstUseIntro />
                 </NavigationProvider>
               </OpenAipProvider>
             </AppDataProvider>

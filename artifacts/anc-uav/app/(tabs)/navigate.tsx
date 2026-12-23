@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, Text, View } from 'react-native';
+import { getLocalDateOffsetIso } from '@/lib/local-date';
 import { CautionBar } from '@/components/CautionBar';
 import { ActionButton, Badge, DISPLAY, Panel, Screen } from '@/components/FieldKit';
 import { NearbyPlaces } from '@/components/NearbyPlaces';
@@ -37,7 +38,7 @@ export default function NavigateScreen() {
   const [gpsBusy, setGpsBusy] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [mapLayer, setMapLayer] = useState<TileLayerId>('openfreemap');
-  const [satelliteDate, setSatelliteDate] = useState(() => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  const [satelliteDate, setSatelliteDate] = useState(() => getLocalDateOffsetIso(-1));
   const [visibleBounds, setVisibleBounds] = useState<TileBounds | null>(null);
   const [focusBounds, setFocusBounds] = useState<TileBounds | null>(null);
 

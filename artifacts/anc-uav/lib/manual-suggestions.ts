@@ -23,6 +23,12 @@ export type SuggestedProcedure = {
   incompleteReason: string | null;
   /** True when exactWording exceeds the 4,000-character saved procedure limit. */
   exceedsSaveLimit: boolean;
+  /** Lines stripped as repeated running page headers/footers on pages this procedure spans (B1). */
+  strippedHeaderLines?: string[];
+  /** True when a second emergency appears to start inside the same block (B4). */
+  mayContainMultipleProcedures?: boolean;
+  /** 'likely' for clear operational procedures, 'possible' for uncertain matches shown below (B5). */
+  confidence?: 'likely' | 'possible';
 };
 
 export type SuggestedFrequency = {
@@ -62,19 +68,55 @@ function normalizeRepeatSignature(line: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/** Action/warning words that indicate a real operational step — NEVER strip as a running header/footer (B1). */
+const PROTECTED_STEP_LEAD =
+  /^(?:WARNING|CAUTION|NOTE|IMPORTANT|DANGER|NOTICE|REMEMBER|DO\s+NOT|NEVER|ALWAYS|IMMEDIATELY|ENSURE|MAINTAIN|KEEP|MOVE|LAND|ABORT|DESCEND|CLIMB|HOLD|STOP|CEASE|INITIATE|ACTIVATE|CHECK|CONFIRM|VERIFY|NOTIFY|REPORT|CALL|BROADCAST|TRANSMIT|MONITOR|OBSERVE|ISSUE|CONTACT|FOLLOW|RECORD|LOG|SWITCH|RETURN|ATTEMPT|IF\s+|WHEN\s+|IN\s+THE\s+EVENT)\b/i;
+
+/** Returns true if a line looks like real procedure content and must NEVER be stripped as a running header/footer (B1). */
+function isProtectedBodyLine(line: string): boolean {
+  const t = line.trim();
+  if (!t) return false;
+  // Numbered or bulleted step (e.g. "5. Land the aircraft immediately.", "• Hold hover", "(a) Notify pilot")
+  if (/^(?:step\s+)?\d{1,2}[.)]\s+\S/i.test(t)) return true;
+  if (/^(?:[-*•▪●◦]|[a-z][.)]|\([a-z0-9]+\))\s+\S/i.test(t)) return true;
+  // Sentence ending in a full stop
+  if (/\.\s*$/.test(t)) return true;
+  // Starts with an action or warning word
+  if (PROTECTED_STEP_LEAD.test(t)) return true;
+  return false;
+}
+
+/**
+ * B2: Static page header/footer check.
+ * Requires a real revision/issue/version/doc identifier (containing a digit or a single-letter code)
+ * so ordinary imperative lines like "Issue broadcast" are NEVER stripped.
+ */
 function isStaticFooterOrHeader(line: string, normalizedDocTitle: string): boolean {
   const t = line.trim();
   if (!t) return false;
   if (/^(?:page\s+\d+(?:\s+of\s+\d+)?|\d+\s+of\s+\d+|-\s*\d+\s*-|\d{1,4})$/i.test(t)) return true;
   if (/^(?:uncontrolled\s+when\s+printed|commercial\s+in\s+confidence|controlled\s+document)/i.test(t)) return true;
-  // Dated / revision / page footers such as "Date: 1 Jan 26 Revision 2.0 Page 14 of 90" or split variants
+  // Dated / revision / page footers such as "Date: 1 Jan 26 Revision 2.0 Page 14 of 90"
   if (/(?:^|\s)page\s+\d+\s+of\s+\d+\b/i.test(t)) return true;
-  if (/^date\s*:\s*\S+/i.test(t) && (/\b(?:rev(?:ision)?|version|page|issue)\b/i.test(t) || t.length <= 45)) return true;
-  if (/^(?:rev(?:ision)?|version|issue|doc(?:ument)?\s*(?:no|number|id)?)\s*[:.#-]?\s*[A-Za-z0-9._-]+(?:\s+page\s+\d+(?:\s+of\s+\d+)?)?$/i.test(t)) {
+  if (
+    /^date\s*:\s*(?:\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/i.test(t) &&
+    (/\b(?:rev(?:ision)?|version|page|issue)\b/i.test(t) || t.length <= 45)
+  ) {
     return true;
   }
-  if (/^effective\s+date\s*:/i.test(t) && t.length <= 50) return true;
-  if (normalizedDocTitle.length >= 6) {
+  // Revision / Version / Issue / Doc line: identifier MUST contain a digit OR be a single letter code (e.g. "Issue 2", "Issue A", "Rev 2.0", "Version 1.4")
+  // Never matches "Issue broadcast" or "Version check".
+  const metaMatch = t.match(
+    /^(?:rev(?:ision)?|version|issue|doc(?:ument)?\s*(?:no|number|id)?)\s*[:.#-]?\s*([A-Za-z0-9._-]+)(?:\s+page\s+\d+(?:\s+of\s+\d+)?)?$/i,
+  );
+  if (metaMatch) {
+    const idToken = metaMatch[1];
+    if (/\d/.test(idToken) || /^[A-Za-z]$/.test(idToken)) {
+      return true;
+    }
+  }
+  if (/^effective\s+date\s*:\s*(?:\d|[A-Za-z]{3,9}\s+\d)/i.test(t) && t.length <= 50) return true;
+  if (normalizedDocTitle.length >= 6 && !isProtectedBodyLine(t)) {
     const clean = t.toUpperCase().replace(/\s+/g, ' ');
     if (clean === normalizedDocTitle) return true;
   }
@@ -90,32 +132,64 @@ function parseChapterBanner(line: string): { code: string; title: string; raw: s
   return { code: m[1], title: m[2].trim(), raw: t };
 }
 
-/** Build the set of normalized lines repeating at the top or bottom of multiple pages. */
-function detectRunningHeadersAndFooters(pages: readonly ExtractedManualPage[]): Set<string> {
-  const repeated = new Set<string>();
-  if (pages.length < 2) return repeated;
+/**
+ * B1: Detect repeated running headers/footers conservatively by edge position (top vs bottom)
+ * over neighbouring pages.
+ * - Never marks protected body lines (numbered/bulleted steps, sentences ending in '.', action/warning leads).
+ * - Requires a clear majority of neighbouring pages at the SAME edge position (top or bottom).
+ */
+function detectRunningHeadersAndFooters(pages: readonly ExtractedManualPage[]): {
+  isRunningTop: (pageIndex: number, line: string) => boolean;
+  isRunningBottom: (pageIndex: number, line: string) => boolean;
+} {
+  const topSigsPerPage: Array<Set<string>> = [];
+  const bottomSigsPerPage: Array<Set<string>> = [];
 
-  const counts = new Map<string, number>();
   for (const page of pages) {
     const nonEmpty = page.text
       .replace(/\r\n?/g, '\n')
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
-    if (nonEmpty.length === 0) continue;
-    const edgeLines = new Set<string>();
-    for (const l of nonEmpty.slice(0, 3)) edgeLines.add(normalizeRepeatSignature(l));
-    for (const l of nonEmpty.slice(-3)) edgeLines.add(normalizeRepeatSignature(l));
-    for (const sig of edgeLines) {
-      if (sig.length < 3) continue;
-      counts.set(sig, (counts.get(sig) ?? 0) + 1);
+    const topSet = new Set<string>();
+    const bottomSet = new Set<string>();
+    for (const l of nonEmpty.slice(0, 3)) {
+      if (!isProtectedBodyLine(l)) {
+        const sig = normalizeRepeatSignature(l);
+        if (sig.length >= 4) topSet.add(sig);
+      }
     }
+    for (const l of nonEmpty.slice(-3)) {
+      if (!isProtectedBodyLine(l)) {
+        const sig = normalizeRepeatSignature(l);
+        if (sig.length >= 4) bottomSet.add(sig);
+      }
+    }
+    topSigsPerPage.push(topSet);
+    bottomSigsPerPage.push(bottomSet);
   }
 
-  for (const [sig, count] of counts.entries()) {
-    if (count >= 2) repeated.add(sig);
-  }
-  return repeated;
+  const checkEdge = (sets: Array<Set<string>>, pageIndex: number, line: string): boolean => {
+    if (pages.length < 3) return false;
+    if (isProtectedBodyLine(line)) return false;
+    const sig = normalizeRepeatSignature(line);
+    if (sig.length < 4) return false;
+    // Neighbouring window of up to 9 pages centered on pageIndex
+    const start = Math.max(0, pageIndex - 4);
+    const end = Math.min(pages.length - 1, pageIndex + 4);
+    const windowSize = end - start + 1;
+    let matches = 0;
+    for (let i = start; i <= end; i += 1) {
+      if (sets[i]?.has(sig)) matches += 1;
+    }
+    // Clear majority of neighbouring pages at the same edge position (e.g. >= 2 of 3, >= 3 of 4/5, >= 5 of 9)
+    return matches >= 2 && matches > windowSize / 2;
+  };
+
+  return {
+    isRunningTop: (pageIndex, line) => checkEdge(topSigsPerPage, pageIndex, line),
+    isRunningBottom: (pageIndex, line) => checkEdge(bottomSigsPerPage, pageIndex, line),
+  };
 }
 
 /** Strip Markdown heading prefixes and clean whitespace. */
@@ -203,10 +277,30 @@ function isHeadingLineWithContext(
       return { isHeading: true, headingNum: parsedNum.parts };
     }
 
-    // Single integer like "3. Move the aircraft back to VLOS and Land Immediately" or "1. Attempt to regain..."
+    // Single integer like "3. Move the aircraft back to VLOS and Land Immediately" or "3 NIGHT OPERATIONS"
     const n = parsedNum.parts[0];
-    // Never treat numbered steps inside an open block/list as headings
+    const remainder = t.replace(/^\d+\.?\s+/, '').trim();
+    const remLetters = remainder.replace(/[^A-Za-z]/g, '');
+    const isAllCapsSectionTitle =
+      remLetters.length >= 4 &&
+      remLetters === remLetters.toUpperCase() &&
+      !/[.!?;:]$/.test(t) &&
+      !WARNING_OR_NOTE_OR_IMPERATIVE.test(remainder) &&
+      remainder.split(/\s+/).length <= 8;
+
+    // Never treat numbered steps inside an open block/list as headings — EXCEPT ALL-CAPS section headings like "3 NIGHT OPERATIONS" (B3)
     if (ctx.inBlock) {
+      if (isAllCapsSectionTitle && !/^\d+\.\s/.test(t)) {
+        // e.g. "3 NIGHT OPERATIONS" (no dot after section digit, all caps) ALWAYS starts a new section
+        return { isHeading: true, headingNum: [n] };
+      }
+      if (
+        isAllCapsSectionTitle &&
+        ctx.currentHeadingNum &&
+        isPlausibleSectionFollowup(ctx.currentHeadingNum, [n])
+      ) {
+        return { isHeading: true, headingNum: [n] };
+      }
       if (n === 1) return { isHeading: false, headingNum: null };
       if (ctx.inNumberedList && n >= ctx.lastStepNumber && n <= ctx.lastStepNumber + 4) {
         return { isHeading: false, headingNum: null };
@@ -217,7 +311,7 @@ function isHeadingLineWithContext(
         ctx.currentHeadingNum &&
         isPlausibleSectionFollowup(ctx.currentHeadingNum, [n]) &&
         !/[.!?;:]$/.test(t) &&
-        !WARNING_OR_NOTE_OR_IMPERATIVE.test(t.replace(/^\d+\.?\s+/, '')) &&
+        !WARNING_OR_NOTE_OR_IMPERATIVE.test(remainder) &&
         t.split(/\s+/).length <= 8
       ) {
         return { isHeading: true, headingNum: [n] };
@@ -395,8 +489,73 @@ function checkCompleteness(params: {
 }
 
 /**
+ * B5: Detect non-procedure contexts (training syllabuses, assessment checklists,
+ * abbreviation/acronym lists, contents pages) so they are excluded or downgraded to 'possible'.
+ */
+function assessNonProcedureContext(params: {
+  heading: string;
+  body: string;
+  pageText: string;
+}): 'exclude' | 'possible' | 'likely' {
+  const { heading, body, pageText } = params;
+  const h = stripMarkdownHeading(heading);
+  const pageUpper = pageText.toUpperCase();
+
+  // 1. Abbreviation / glossary / acronym entry (e.g. "CPA Conventionally Piloted Aircraft")
+  if (/^[A-Z]{2,6}\s+[A-Z][a-z]+(?:\s+[A-Za-z]+){1,6}$/.test(h)) return 'exclude';
+  if (/\b(?:ABBREVIATIONS|ACRONYMS|GLOSSARY|DEFINITIONS|TABLE\s+OF\s+CONTENTS)\b/.test(pageUpper)) {
+    // Check if the page is predominantly short glossary/contents lines
+    const lines = pageText.split('\n').map((l) => l.trim()).filter(Boolean);
+    const abbrLines = lines.filter((l) => /^[A-Z0-9/]{2,8}\s+[-–—:]?\s*[A-Z][a-z]/.test(l)).length;
+    const tocLines = lines.filter((l) => CONTENTS_DOT_LEADER.test(l) || /\s+\d{1,3}\s*$/.test(l)).length;
+    if (abbrLines >= 3 || tocLines >= 4) return 'exclude';
+  }
+
+  // 2. Training syllabus / assessment checklist pages
+  const isTrainingPage =
+    /\b(?:TRAINING\s+SYLLABUS|PRACTICAL\s+ASSESSMENT|ASSESSMENT\s+CHECKLIST|COMPETENCY\s+CHECKLIST|FLIGHT\s+TEST\s+CHECKLIST|TRAINING\s+CHECKLIST|THEORY\s+SYLLABUS|COURSE\s+SYLLABUS)\b/.test(
+      pageUpper,
+    );
+  const hasAssessmentMarkers =
+    /\b(?:pass\s*\/\s*fail|competent\s*\/\s*not\s+yet\s+competent|\bnyc\b|trainee\s+(?:must|shall|can|demonstrates)|student\s+(?:must|shall|demonstrates)|candidate\s+(?:must|shall|demonstrates)|instructor\s+sign[- ]?off|\[[ xX]?\]|☐)\b/i.test(
+      body,
+    );
+  if (isTrainingPage || hasAssessmentMarkers) return 'exclude';
+
+  // 3. Training item list without operational flight steps (e.g. "Lost link" inside a syllabus bullet list)
+  const bodyLines = body.split('\n').map((l) => l.trim()).filter(Boolean);
+  const hasActionVerb = /\b(?:land|descend|climb|hold|return|rth|notify|call|broadcast|transmit|monitor|check|switch|move|maintain|cease|abort|activate|initiate|give\s+way|clear)\b/i.test(
+    body,
+  );
+  if (!hasActionVerb && bodyLines.length <= 3) return 'possible';
+
+  return 'likely';
+}
+
+/**
+ * B4: Detect when a second distinct emergency starts mid-block without a clean heading break.
+ */
+function hasEmbeddedSecondEmergency(lines: string[], primarySituation: ProcedureSituation): boolean {
+  if (lines.length < 3) return false;
+  const secondaryEmergencyStart =
+    /^(?:observer\s+loss\s+of|loss\s+of\s+(?:flight\s+data|telemetry|gps|gnss|video|power|battery|motor|control|link|comm)|fly[- ]?away|battery\s+(?:fire|failure|low)|engine\s+failure|motor\s+failure|crewed\s+aircraft\s+entering|helicopter\s+entering|intrusion\s+of\s+crewed)/i;
+  for (let i = 1; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    // Skip normal numbered continuation steps
+    if (/^\d+[.)]\s+/.test(line)) continue;
+    if (secondaryEmergencyStart.test(line)) {
+      const sub = classifyProcedureHeading(line, '');
+      if (!sub || sub.situation !== primarySituation || line.length <= 80) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Extract whole procedures across pages (preserving step order, triggers, conditions, warnings, and headings).
- * Strips repeated running headers and footers, never truncates silently, and assigns content-based IDs.
+ * Strips repeated running headers and footers conservatively, never truncates silently, and assigns content-based IDs.
  * Returns [] when none are found — never invents wording.
  */
 export function extractProcedureSuggestions(
@@ -405,7 +564,7 @@ export function extractProcedureSuggestions(
   documentId = '',
   totalPdfPages?: number | null,
 ): SuggestedProcedure[] {
-  const repeatedEdges = detectRunningHeadersAndFooters(pages);
+  const running = detectRunningHeadersAndFooters(pages);
   const normalizedDocTitle = stripMarkdownHeading(documentTitle).toUpperCase().replace(/\s+/g, ' ');
 
   type ParentSection = { heading: string; num: number[]; opType: OperationType; page: number | null };
@@ -418,6 +577,7 @@ export function extractProcedureSuggestions(
     lines: string[];
     pages: number[];
     pageTexts: Map<number | string, string>;
+    strippedHeaderLines: Set<string>;
     nextLineAfterCut: string | null;
     endedAtLastPageEdge: boolean;
   };
@@ -457,20 +617,23 @@ export function extractProcedureSuggestions(
     }
     const topEdgeSet = new Set(nonEmptyIndices.slice(0, 3));
     const bottomEdgeSet = new Set(nonEmptyIndices.slice(-3));
+    const pageStripped = new Set<string>();
 
     for (let i = 0; i < rawLines.length; i += 1) {
       const line = rawLines[i].trim();
       if (!line || CONTENTS_DOT_LEADER.test(line)) continue;
 
-      const isEdge = topEdgeSet.has(i) || bottomEdgeSet.has(i);
-      const sig = normalizeRepeatSignature(line);
+      const isTopEdge = topEdgeSet.has(i);
+      const isBottomEdge = bottomEdgeSet.has(i);
+      const isRunningEdge =
+        (isTopEdge && running.isRunningTop(pIdx, line)) ||
+        (isBottomEdge && running.isRunningBottom(pIdx, line));
 
       // Check chapter banners (e.g. "G - EVLOS OPERATIONS") — update chapter context AND strip from body!
       const chapter = parseChapterBanner(line);
       if (chapter) {
         const chapterOp = detectSingleOperationTypeFromHeading(chapter.raw);
         if (!activeChapter || activeChapter.code !== chapter.code) {
-          // Chapter changed: expire previous chapter context (and parent stack if chapter shifted)
           if (activeChapter && activeChapter.raw !== chapter.raw) {
             parentStack = [];
           }
@@ -478,16 +641,21 @@ export function extractProcedureSuggestions(
         } else if (chapterOp && !activeChapter.opType) {
           activeChapter.opType = chapterOp;
         }
-        // Running chapter banner at top/bottom of page never breaks an open procedure
-        if (isEdge || repeatedEdges.has(sig)) continue;
-        // Standalone chapter banner inside text resets open block
+        if (isTopEdge || isBottomEdge || isRunningEdge) {
+          pageStripped.add(line);
+          if (current) current.strippedHeaderLines.add(line);
+          continue;
+        }
         flush(null);
         continue;
       }
 
-      // Strip running headers/footers at page edges and static footers anywhere
-      if (isEdge && repeatedEdges.has(sig)) continue;
-      if (isStaticFooterOrHeader(line, normalizedDocTitle)) continue;
+      // Strip running headers/footers at page edges and static footers anywhere (B1, B2)
+      if (isRunningEdge || isStaticFooterOrHeader(line, normalizedDocTitle)) {
+        pageStripped.add(line);
+        if (current) current.strippedHeaderLines.add(line);
+        continue;
+      }
 
       const headingCheck = isHeadingLineWithContext(line, {
         inBlock: Boolean(current),
@@ -496,19 +664,26 @@ export function extractProcedureSuggestions(
         currentHeadingNum: current?.headingNum ?? null,
       });
 
-      if (headingCheck.isHeading) {
+      // B4: A line directly after a matched procedure heading with NO body between is a step, not a replacement heading,
+      // unless it is a clear numbered section heading (e.g. "3.2 ...") or ALL-CAPS heading.
+      const isImmediateStepAfterHeading =
+        headingCheck.isHeading &&
+        current !== null &&
+        current.lines.length === 0 &&
+        classifyProcedureHeading(current.heading, '') !== null &&
+        headingCheck.headingNum === null &&
+        line.replace(/[^A-Za-z]/g, '') !== line.replace(/[^A-Za-z]/g, '').toUpperCase();
+
+      if (headingCheck.isHeading && !isImmediateStepAfterHeading) {
         const cleanHeading = stripMarkdownHeading(line);
         const hNum = headingCheck.headingNum;
 
-        // Maintain parent section stack: pop any parent whose number is NOT a strict prefix of hNum
         if (hNum) {
           parentStack = parentStack.filter((p) => isPrefixNumber(p.num, hNum));
         } else if (!current) {
-          // Unnumbered top-level heading doesn't inherit unrelated numbered parents
           parentStack = [];
         }
 
-        // Determine operationType strictly from: own heading -> true parent section -> active chapter banner
         let resolvedOp: OperationType | null = null;
         let resolvedReason: string | null = null;
 
@@ -534,7 +709,6 @@ export function extractProcedureSuggestions(
               : `from section ${activeChapter.raw}`;
         }
 
-        // Peek ahead for next non-empty line in case this flush looks cut off
         flush(line);
         current = {
           heading: cleanHeading,
@@ -544,6 +718,7 @@ export function extractProcedureSuggestions(
           lines: [],
           pages: pageNum !== null ? [pageNum] : [],
           pageTexts: new Map([[pageKey, page.text]]),
+          strippedHeaderLines: new Set(pageStripped),
           nextLineAfterCut: null,
           endedAtLastPageEdge: false,
         };
@@ -567,7 +742,6 @@ export function extractProcedureSuggestions(
     }
   }
 
-  // Check whether the final block hits an unread page boundary in a partial PDF
   const hasUnreadAfterLast =
     typeof totalPdfPages === 'number' &&
     lastPageNumber !== null &&
@@ -582,6 +756,15 @@ export function extractProcedureSuggestions(
     if (body.length < 20) continue;
     const matched = classifyProcedureHeading(block.heading, body);
     if (!matched) continue;
+
+    // B5: Filter out training syllabuses, assessment checklists, abbreviation lists, and contents pages
+    const combinedPageText = Array.from(block.pageTexts.values()).join('\n');
+    const contextKind = assessNonProcedureContext({
+      heading: matched.title,
+      body,
+      pageText: combinedPageText,
+    });
+    if (contextKind === 'exclude') continue;
 
     const pageStart = block.pages.length ? Math.min(...block.pages) : null;
     const pageEnd = block.pages.length ? Math.max(...block.pages) : null;
@@ -599,7 +782,14 @@ export function extractProcedureSuggestions(
       nextLineAfterCut: block.nextLineAfterCut,
     });
 
-    // Full source page text for EVERY page spanned — never truncated to 8 lines or 1,800 chars
+    const multipleProcs = hasEmbeddedSecondEmergency(block.lines, matched.situation);
+    const mayBeIncomplete = completeness.mayBeIncomplete || multipleProcs;
+    const incompleteReason = multipleProcs
+      ? completeness.reason
+        ? `${completeness.reason} Check: may contain more than one procedure.`
+        : 'Check: may contain more than one procedure.'
+      : completeness.reason;
+
     const sourcePageText = Array.from(block.pageTexts.entries())
       .sort((a, b) => {
         if (typeof a[0] === 'number' && typeof b[0] === 'number') return a[0] - b[0];
@@ -628,9 +818,12 @@ export function extractProcedureSuggestions(
       pageEnd,
       pageRangeLabel,
       sourcePageText: sourcePageText || body,
-      mayBeIncomplete: completeness.mayBeIncomplete,
-      incompleteReason: completeness.reason,
+      mayBeIncomplete,
+      incompleteReason,
       exceedsSaveLimit: completeness.exceedsSaveLimit,
+      strippedHeaderLines: Array.from(block.strippedHeaderLines),
+      mayContainMultipleProcedures: multipleProcs,
+      confidence: contextKind,
     });
   }
 
@@ -674,21 +867,27 @@ export function extractFrequencySuggestions(
   documentTitle = '',
   documentId = '',
 ): SuggestedFrequency[] {
-  const repeatedEdges = detectRunningHeadersAndFooters(pages);
+  const running = detectRunningHeadersAndFooters(pages);
   const normalizedDocTitle = stripMarkdownHeading(documentTitle).toUpperCase().replace(/\s+/g, ' ');
   const results: SuggestedFrequency[] = [];
   const seen = new Set<string>();
   let activeHeading = '';
 
-  for (const page of pages) {
+  for (let pIdx = 0; pIdx < pages.length; pIdx += 1) {
+    const page = pages[pIdx];
     const lines = page.text.replace(/\r\n?/g, '\n').split('\n');
     let inPhraseologyTable = false;
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i].trim();
       if (!line || CONTENTS_DOT_LEADER.test(line)) continue;
-      const sig = normalizeRepeatSignature(line);
-      if (repeatedEdges.has(sig) || isStaticFooterOrHeader(line, normalizedDocTitle)) continue;
+      if (
+        running.isRunningTop(pIdx, line) ||
+        running.isRunningBottom(pIdx, line) ||
+        isStaticFooterOrHeader(line, normalizedDocTitle)
+      ) {
+        continue;
+      }
 
       const hCheck = isHeadingLineWithContext(line, {
         inBlock: false,

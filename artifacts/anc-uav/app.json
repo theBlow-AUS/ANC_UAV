@@ -11,8 +11,10 @@
       "bundleIdentifier": "au.replit.ancuav",
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "ANC UAV uses location when you request measurements, nearby references or local weather. Weather sends a rounded position directly to Open-Meteo with your consent.",
-        "NSFaceIDUsageDescription": "ANC UAV uses Face ID to protect your optional OpenAIP API key stored on this device."
+        "CFBundleDisplayName": "ANC UAV",
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationWhenInUseUsageDescription": "ANC UAV uses your location while the app is open to show your position on the map, calculate distances to nearby references, and fetch local weather when you tap Refresh forecast. Weather sends your position rounded to 0.001° (~110 m) directly to Open-Meteo only with your consent.",
+        "NSFaceIDUsageDescription": "ANC UAV uses Face ID or device passcode to unlock optional API keys stored in the iOS Keychain on this device."
       }
     },
     "android": {
@@ -43,13 +45,13 @@
       [
         "expo-secure-store",
         {
-          "faceIDPermission": "ANC UAV uses Face ID to protect your optional OpenAIP API key stored on this device."
+          "faceIDPermission": "ANC UAV uses Face ID or device passcode to unlock optional API keys stored in the iOS Keychain on this device."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "ANC UAV uses location when you request measurements, nearby references or local weather. Weather sends a rounded position directly to Open-Meteo with your consent."
+          "locationWhenInUsePermission": "ANC UAV uses your location while the app is open to show your position on the map, calculate distances to nearby references, and fetch local weather when you tap Refresh forecast. Weather sends your position rounded to 0.001° (~110 m) directly to Open-Meteo only with your consent."
         }
       ],
       "@maplibre/maplibre-react-native"

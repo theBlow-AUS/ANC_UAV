@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, DISPLAY, Panel, SectionHeading, Seg, TextField } from '@/components/FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, DISPLAY, Panel, SectionHeading, Seg, TextField } from '@/components/FieldKit';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
+import { getLocalDateIso } from '@/lib/local-date';
 import {
   OPERATION_TYPES,
   PROCEDURE_SITUATION_LABELS,
@@ -125,7 +126,7 @@ export function ProceduresManager() {
           document,
           version,
           page,
-          dateConfirmed: confirmed ? new Date().toISOString().slice(0, 10) : '',
+          dateConfirmed: confirmed ? getLocalDateIso() : '',
           confirmed,
         });
         if (!res.ok) {
@@ -244,20 +245,18 @@ export function ProceduresManager() {
               <TextField label="Document version" value={version} onChangeText={setVersion} placeholder="e.g. 4.2" testID="procedure-version" />
               <TextField label="Page / section" value={page} onChangeText={setPage} placeholder="e.g. p. 42" testID="procedure-page" />
               {!editingId ? (
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: confirmed }}
+                <CheckRow
+                  checked={confirmed}
                   onPress={() => setConfirmed((v) => !v)}
                   testID="procedure-confirm-checkbox"
-                  style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 }}
-                >
-                  <Badge tone={confirmed ? 'good' : 'muted'}>{confirmed ? 'CONFIRMED' : 'DRAFT'}</Badge>
-                  <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                    Confirm this exact wording matches my manual (does not imply regulatory approval)
-                  </Text>
-                </Pressable>
+                  label="Confirm this procedure matches my manual"
+                  detail="This confirms the wording matches your manual; it does not imply regulatory approval."
+                />
               ) : null}
               <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <ActionButton secondary label="Cancel" onPress={() => { setAdding(false); setMismatchAck(false); }} testID="procedure-cancel" />
+                </View>
                 <View style={{ flex: 1 }}>
                   <ActionButton
                     label={busy ? 'Saving…' : mismatchAck && opMismatch ? `Save ${operationType} anyway` : 'Save'}
@@ -266,9 +265,6 @@ export function ProceduresManager() {
                     onPress={() => void saveEntry(mismatchAck)}
                     testID="procedure-save"
                   />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <ActionButton secondary label="Cancel" onPress={() => { setAdding(false); setMismatchAck(false); }} testID="procedure-cancel" />
                 </View>
               </View>
             </Panel>

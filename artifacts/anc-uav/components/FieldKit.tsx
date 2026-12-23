@@ -3,8 +3,21 @@ import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollV
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
 import { router } from 'expo-router';
-import { Children, useState, type ComponentProps, type ReactNode } from 'react';
-import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Children, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
+import {
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type TextInputProps,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { fittedInlineFontSize } from '@/lib/metric-font';
 
@@ -21,18 +34,130 @@ function Notch({ size = 16 }: { size?: number }) {
   return <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, width: 0, height: 0, borderTopWidth: size, borderLeftWidth: size, borderTopColor: c.background, borderLeftColor: 'transparent' }} />;
 }
 
-export function Screen({ title, subtitle, eyebrow, back = false, footer, children }: {
-  title: string; subtitle?: string; eyebrow?: string; back?: boolean; footer?: ReactNode; children: ReactNode;
+/** Shared fixed top bar with a consistent top-left Back button (>= 48x48 pt) below the safe area. */
+export function FixedBackBar({
+  title,
+  showTitle = false,
+  onBack,
+}: {
+  title?: string;
+  showTitle?: boolean;
+  onBack?: () => void;
 }) {
   const c = useColors();
   const ui = useUi();
   const insets = useSafeAreaInsets();
+  const handleBack = onBack ?? (() => (router.canGoBack() ? router.back() : router.navigate('/')));
+  return (
+    <View
+      testID="fixed-back-bar"
+      style={{
+        backgroundColor: c.background,
+        borderBottomWidth: 2,
+        borderBottomColor: c.border,
+        paddingTop: Platform.OS === 'web' ? Math.max(8, insets.top) : Math.max(insets.top, 6),
+        paddingBottom: 8,
+        paddingHorizontal: ui.tablet ? 28 : 14,
+        alignItems: 'center',
+      }}
+    >
+      <View style={{ width: '100%', maxWidth: 1100, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          testID="back-button"
+          onPress={handleBack}
+          style={({ pressed }) => ({
+            minWidth: 48,
+            minHeight: 48,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderWidth: 3,
+            borderColor: c.ink,
+            backgroundColor: c.card,
+            opacity: pressed ? 0.72 : 1,
+          })}
+        >
+          <Feather name="arrow-left" size={20} color={c.foreground} />
+          <Text
+            style={{
+              color: c.foreground,
+              fontFamily: DISPLAY,
+              fontWeight: '800',
+              fontSize: ui.fs(18),
+              textTransform: 'uppercase',
+            }}
+          >
+            Back
+          </Text>
+        </Pressable>
+        {showTitle && title ? (
+          <Text
+            numberOfLines={1}
+            style={{
+              flex: 1,
+              color: c.foreground,
+              fontFamily: DISPLAY,
+              fontWeight: '800',
+              fontSize: ui.fs(18),
+              textTransform: 'uppercase',
+            }}
+          >
+            {title}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+export function Screen({
+  title,
+  subtitle,
+  eyebrow,
+  back = false,
+  onBack,
+  footer,
+  scrollRef,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  eyebrow?: string;
+  back?: boolean;
+  onBack?: () => void;
+  footer?: ReactNode;
+  scrollRef?: RefObject<any>;
+  children: ReactNode;
+}) {
+  const c = useColors();
+  const ui = useUi();
+  const insets = useSafeAreaInsets();
+  const [showCompactTitle, setShowCompactTitle] = useState(false);
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const past = e.nativeEvent.contentOffset.y > 56;
+    setShowCompactTitle((prev) => (prev === past ? prev : past));
+  };
+
   const scroll = (
     <KeyboardAwareScrollViewCompat
+      ref={scrollRef}
       style={{ flex: 1, backgroundColor: c.background }}
-      contentContainerStyle={{ paddingTop: Platform.OS === 'web' ? Math.max(18, insets.top + 12) : insets.top + 12, paddingBottom: Platform.OS === 'web' ? 28 : Math.max(24, insets.bottom + 12), paddingHorizontal: ui.tablet ? 28 : 14, alignItems: 'center' }}
+      contentContainerStyle={{
+        paddingTop: back ? 14 : Platform.OS === 'web' ? Math.max(18, insets.top + 12) : insets.top + 12,
+        paddingBottom: footer ? 20 : Platform.OS === 'web' ? 28 : Math.max(24, insets.bottom + 12),
+        paddingHorizontal: ui.tablet ? 28 : 14,
+        alignItems: 'center',
+      }}
       bottomOffset={24}
       keyboardShouldPersistTaps="handled"
+      onScroll={back ? handleScroll : undefined}
+      scrollEventThrottle={16}
     >
       <View style={{ width: '100%', maxWidth: 1100 }}>
         <View style={s.headingRow}>
@@ -51,23 +176,153 @@ export function Screen({ title, subtitle, eyebrow, back = false, footer, childre
             <Text accessibilityRole="header" style={[s.title, { color: c.foreground, fontSize: ui.fs(ui.tablet ? 48 : 38), lineHeight: Math.ceil(ui.fs(ui.tablet ? 48 : 38) * 1.15) }]}>{title}</Text>
             {subtitle ? <Text style={{ color: c.mutedForeground, fontSize: ui.fs(15), fontWeight: '700' }}>{subtitle}</Text> : null}
           </View>
-          {back ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Go back" testID="back-button" onPress={() => (router.canGoBack() ? router.back() : router.navigate('/'))}
-              style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: c.ink }}>
-              <Feather name="arrow-left" size={24} color={c.foreground} />
-            </Pressable>
-          ) : null}
         </View>
         {children}
       </View>
     </KeyboardAwareScrollViewCompat>
   );
-  if (!footer) return scroll;
+
+  if (!back && !footer) return scroll;
+
   return (
-    <View style={{ flex: 1, backgroundColor: c.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: c.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      {back ? <FixedBackBar title={title} showTitle={showCompactTitle} onBack={onBack} /> : null}
       {scroll}
-      {footer}
-    </View>
+      {footer ? (
+        <View
+          testID="fixed-bottom-bar"
+          style={{
+            backgroundColor: c.background,
+            borderTopWidth: 3,
+            borderTopColor: c.ink,
+            paddingTop: 10,
+            paddingBottom: Platform.OS === 'web' ? 12 : Math.max(10, insets.bottom),
+            paddingHorizontal: ui.tablet ? 28 : 14,
+            alignItems: 'center',
+          }}
+        >
+          <View style={{ width: '100%', maxWidth: 1100 }}>{footer}</View>
+        </View>
+      ) : null}
+    </KeyboardAvoidingView>
+  );
+}
+
+/**
+ * Large, obvious checkbox or radio row (>= 56 pt tall, >= 32x32 pt control,
+ * >= 17 pt label, whole row tappable, non-colour state differentiation, VoiceOver role).
+ */
+export function CheckRow({
+  checked,
+  onPress,
+  label,
+  detail,
+  variant = 'checkbox',
+  highlighted = false,
+  disabled = false,
+  testID,
+  onLayout,
+}: {
+  checked: boolean;
+  onPress: () => void;
+  label: string;
+  detail?: string;
+  variant?: 'checkbox' | 'radio';
+  highlighted?: boolean;
+  disabled?: boolean;
+  testID?: string;
+  onLayout?: (e: LayoutChangeEvent) => void;
+}) {
+  const c = useColors();
+  const ui = useUi();
+  const isRadio = variant === 'radio';
+  const borderColor = highlighted ? c.destructive : checked ? c.ink : c.border;
+  const borderWidth = highlighted || checked ? 3 : 2;
+  const backgroundColor = checked || highlighted ? c.card : c.background;
+
+  return (
+    <Pressable
+      onLayout={onLayout}
+      testID={testID}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityRole={isRadio ? 'radio' : 'checkbox'}
+      accessibilityState={{ checked, disabled }}
+      accessibilityLabel={detail ? `${label}. ${detail}` : label}
+      style={({ pressed }) => ({
+        minHeight: 56,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        marginBottom: 8,
+        borderWidth,
+        borderColor,
+        backgroundColor,
+        opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
+      })}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: isRadio ? 17 : 0,
+          borderWidth: 3,
+          borderColor: highlighted ? c.destructive : c.ink,
+          backgroundColor: !isRadio && checked ? c.signal : c.background,
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+        }}
+      >
+        {isRadio ? (
+          checked ? (
+            <View
+              style={{
+                width: 16,
+                height: 16,
+                borderRadius: 8,
+                backgroundColor: c.signal,
+                borderWidth: 2,
+                borderColor: c.ink,
+              }}
+            />
+          ) : null
+        ) : checked ? (
+          <Feather name="check" size={22} color={c.onSignal} />
+        ) : null}
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text
+          style={{
+            color: c.foreground,
+            fontSize: ui.fs(17),
+            lineHeight: Math.ceil(ui.fs(17) * 1.3),
+            fontWeight: '800',
+            flexShrink: 1,
+          }}
+        >
+          {label}
+        </Text>
+        {detail ? (
+          <Text
+            style={{
+              color: highlighted ? c.destructive : c.mutedForeground,
+              fontSize: ui.fs(14),
+              lineHeight: Math.ceil(ui.fs(14) * 1.35),
+              fontWeight: '600',
+              flexShrink: 1,
+            }}
+          >
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
   );
 }
 

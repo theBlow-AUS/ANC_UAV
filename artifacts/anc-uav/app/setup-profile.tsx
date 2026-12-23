@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading, Seg, TextField } from '@/components/FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, Panel, Screen, SectionHeading, Seg, TextField } from '@/components/FieldKit';
+import { getLocalDateIso } from '@/lib/local-date';
 import { DEMO_AIRCRAFT, DEMO_BANNER_TEXT, DEMO_LIMITS, DEMO_MANUAL, DEMO_OPERATOR, DEMO_PROFILE_NAME } from '@/data/demo-reoc';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
@@ -283,7 +284,7 @@ export default function SetupProfileScreen() {
       sourceKind: 'user',
       sourceLabel: draft.manual.trim(),
       sourcePage: '',
-      dateChecked: new Date().toISOString().slice(0, 10),
+      dateChecked: getLocalDateIso(),
       operatorScope: draft.reoc.trim() || 'ALL_PROFILES',
     });
     if (!checked.ok) {
@@ -435,7 +436,7 @@ export default function SetupProfileScreen() {
           sourceKind: 'user',
           sourceLabel: draft.manual.trim(),
           sourcePage: '',
-          dateChecked: new Date().toISOString().slice(0, 10),
+          dateChecked: getLocalDateIso(),
           operatorScope: draft.reoc.trim(),
         });
         if (fqRes.ok) freqSaved += 1;
@@ -456,7 +457,7 @@ export default function SetupProfileScreen() {
             document: draft.manual.trim() || 'Operator manual',
             version: draft.label.trim(),
             page: p.page,
-            dateConfirmed: p.confirmed ? new Date().toISOString().slice(0, 10) : '',
+            dateConfirmed: p.confirmed ? getLocalDateIso() : '',
             confirmed: p.confirmed,
           });
           if (pRes.ok) procSaved += 1;
@@ -499,8 +500,53 @@ export default function SetupProfileScreen() {
     draft.aircraft.length || contacts.length || freqs.length || procs.length,
   );
 
+  const scrollRef = useRef<any>(null);
+  useEffect(() => {
+    scrollRef.current?.scrollTo?.({ y: 0, animated: false });
+  }, [step]);
+
+  function handleBack() {
+    if (step > 1 && !savedVersionId) {
+      setError(null);
+      persist({ step: (step - 1) as SetupStep });
+    } else {
+      if (router.canGoBack()) router.back();
+      else router.navigate('/');
+    }
+  }
+
+  function handlePrimaryNext() {
+    if (step === 1) { if (validateStep1()) persist({ step: 2 }); return; }
+    if (step === 2) { if (validateStep2()) persist({ step: 3 }); return; }
+    if (step === 3) { setError(null); persist({ step: 4 }); return; }
+    if (step === 4) { setError(null); persist({ step: 5 }); return; }
+    if (step === 5) { setError(null); persist({ step: 6 }); return; }
+    if (step === 6) { setError(null); persist({ step: 7 }); return; }
+    if (step === 7) { setError(null); persist({ step: 8 }); return; }
+    if (step === 8 && !savedVersionId) { void saveAll(); }
+  }
+
+  const setupFooter =
+    step === 8 && savedVersionId ? undefined : (
+      <ActionButton
+        label={step === 8 ? (busy ? 'Saving…' : 'Save') : 'Next'}
+        icon={step === 8 ? 'save' : 'arrow-right'}
+        disabled={busy}
+        onPress={handlePrimaryNext}
+        testID={step === 8 ? 'setup-save' : `setup-next-${step}`}
+      />
+    );
+
   return (
-    <Screen eyebrow="Step-by-step setup" title="Set up my own ReOC" subtitle="Starts blank. Only the four limits are required." back>
+    <Screen
+      eyebrow="Step-by-step setup"
+      title="Set up my own ReOC"
+      subtitle="Starts blank. Only the four limits are required."
+      back
+      onBack={handleBack}
+      scrollRef={scrollRef}
+      footer={setupFooter}
+    >
       {/* Progress line */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 10 }} testID="setup-progress">
         {([1, 2, 3, 4, 5, 6, 7, 8] as SetupStep[]).map((s) => (
@@ -582,7 +628,6 @@ export default function SetupProfileScreen() {
           {draft.operationType === 'CUSTOM' ? (
             <TextField label="Describe custom operation" value={draft.customOperation} onChangeText={(v) => persist({ draft: { ...draft, customOperation: v } })} testID="setup-custom-op" />
           ) : null}
-          <ActionButton label="Next" icon="arrow-right" onPress={() => { if (validateStep1()) persist({ step: 2 }); }} testID="setup-next-1" />
         </Panel>
       ) : null}
 
@@ -593,10 +638,6 @@ export default function SetupProfileScreen() {
           <TextField label="Minimum distance from people (m)" value={draft.peopleM} onChangeText={(v) => persist({ draft: { ...draft, peopleM: v } })} keyboardType="decimal-pad" placeholder="e.g. 30" testID="setup-people" />
           <TextField label="Crewed aircraft vertical separation (ft)" value={draft.verticalFt} onChangeText={(v) => persist({ draft: { ...draft, verticalFt: v } })} keyboardType="decimal-pad" placeholder="e.g. 500" testID="setup-vertical" />
           <TextField label="Crewed aircraft horizontal separation (m)" value={draft.horizontalM} onChangeText={(v) => persist({ draft: { ...draft, horizontalM: v } })} keyboardType="decimal-pad" placeholder="e.g. 1500" testID="setup-horizontal" />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 1 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { if (validateStep2()) persist({ step: 3 }); }} testID="setup-next-2" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -615,10 +656,6 @@ export default function SetupProfileScreen() {
               </Pressable>
             </View>
           ))}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 2 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { setError(null); persist({ step: 4 }); }} testID="setup-next-3" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -627,10 +664,6 @@ export default function SetupProfileScreen() {
           <SectionHeading title="4. Manual title & date (optional)" />
           <TextField label="Manual title" value={draft.manual} onChangeText={(v) => persist({ draft: { ...draft, manual: v } })} placeholder="e.g. RPAS Operations Manual" testID="setup-manual" />
           <TextField label="Effective date or revision note" value={draft.effectiveNote} onChangeText={(v) => persist({ draft: { ...draft, effectiveNote: v } })} placeholder="e.g. Rev 4.2 · 1 Jan 2026" testID="setup-effective" />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 3 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { setError(null); persist({ step: 5 }); }} testID="setup-next-4" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -660,10 +693,6 @@ export default function SetupProfileScreen() {
               </Pressable>
             </View>
           ))}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 4 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { setError(null); persist({ step: 6 }); }} testID="setup-next-5" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -725,10 +754,6 @@ export default function SetupProfileScreen() {
               </Pressable>
             </View>
           ))}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 5 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { setError(null); persist({ step: 7 }); }} testID="setup-next-6" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -748,18 +773,13 @@ export default function SetupProfileScreen() {
           />
           <TextField label="Exact wording from manual" value={prText} onChangeText={setPrText} multiline placeholder="Type or paste the manual's exact wording" testID="setup-pr-text" />
           <TextField label="Page / section (optional)" value={prPage} onChangeText={setPrPage} placeholder="e.g. p. 42" />
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: prConfirm }}
+          <CheckRow
+            checked={prConfirm}
             onPress={() => setPrConfirm((v) => !v)}
             testID="setup-pr-confirm"
-            style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-          >
-            <Badge tone={prConfirm ? 'good' : 'muted'}>{prConfirm ? 'CONFIRMED' : 'DRAFT'}</Badge>
-            <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-              Confirm this matches my manual
-            </Text>
-          </Pressable>
+            label="Confirm this procedure matches my manual"
+            detail="Confirmed wording appears on Traffic and Comms when this profile is in use."
+          />
           <ActionButton
             secondary
             icon={editingPrId ? 'check' : 'plus'}
@@ -780,10 +800,6 @@ export default function SetupProfileScreen() {
               </Pressable>
             </View>
           ))}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 6 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => { setError(null); persist({ step: 8 }); }} testID="setup-next-7" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -801,10 +817,6 @@ export default function SetupProfileScreen() {
               <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>
                 {`Optional items ready: ${draft.aircraft.length} aircraft · ${contacts.length} contacts · ${freqs.length} frequencies · ${procs.length} procedures`}
               </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => persist({ step: 7 })} /></View>
-                <View style={{ flex: 1 }}><ActionButton label={busy ? 'Saving…' : 'Save'} icon="save" disabled={busy} onPress={() => void saveAll()} testID="setup-save" /></View>
-              </View>
             </>
           ) : (
             <>

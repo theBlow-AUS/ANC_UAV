@@ -5,6 +5,7 @@ import { ListRow } from '@/components/ListRow';
 import { DemoBanner, useEffectiveOperatingSource } from '@/components/SourceChooser';
 import { useAppData } from '@/context/AppDataContext';
 import { useUi } from '@/hooks/useUi';
+import { setUi } from '@/lib/ui-store';
 import { useAgencyFrequencies } from '@/lib/agency-frequencies';
 import { findVersion } from '@/lib/operating-profiles';
 import { useProfiles } from '@/lib/profile-store';
@@ -113,6 +114,13 @@ export default function SettingsScreen() {
         icon="shield"
         testID="settings-row-privacy"
         onPress={() => router.push('/privacy')}
+      />
+      <ListRow
+        title="Replay welcome intro"
+        value="Show the 5-card quick guide again"
+        icon="help-circle"
+        testID="settings-row-replay-intro"
+        onPress={() => setUi({ introSeen: false })}
       />
     </Screen>
   );

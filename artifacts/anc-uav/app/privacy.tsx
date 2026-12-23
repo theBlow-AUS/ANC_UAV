@@ -1,6 +1,7 @@
 import { Text } from 'react-native';
-import { Badge, Callout, Panel, Screen, SectionHeading } from '../components/FieldKit';
+import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '../components/FieldKit';
 import { useColors } from '../hooks/useColors';
+import { setUi } from '../lib/ui-store';
 
 export default function PrivacyScreen() {
   const colors = useColors();
@@ -34,8 +35,12 @@ export default function PrivacyScreen() {
       body: 'General Provider Access and its credential tools are turned off. Any old Airservices/NAIPS entries saved in iOS Keychain or Android Keystore remain there; this app does not access or delete them. Optional OpenAIP-only keys are separate and do not enable those providers.',
     },
     {
-      title: 'Imported files and notes',
-      body: 'Imported documents and content packs stay in app storage. Manual analysis supports PDF, Word (.docx), Markdown, and plain-text files (legacy .doc is not supported) and stores extracted page text, iOS OCR output, operator/ReOC metadata and your review decisions in ordinary local files. PDFKit and Apple Vision process PDFs on the iOS device, and Word (.docx) XML is unzipped locally without following external links or macros; manual content is not sent to a server, AI service or OCR provider. Text and operator-entered incident assignment notes remain local. Use Remove local file in the Library to delete a manual and its search index; reviewed packs created from it remain separate until you remove them.',
+      title: 'Guided manual import, manuals over 200 pages, and notes',
+      body: 'Imported documents and content packs stay in app storage. Guided import supports PDF, Word (.docx), Markdown, and plain-text files (legacy .doc is not supported) and can read manuals over 200 pages in user-chosen page parts. Extracted page text, iOS OCR output, operator/ReOC metadata, confirmed procedures, and your review decisions are stored in ordinary local files and may be included in operating-system backups. PDFKit and Apple Vision process PDFs on the iOS device, and Word (.docx) XML is unzipped locally without following external links or macros; manual content is not sent to a server, AI service or OCR provider. Use Remove local file in the Library to delete a manual and its search index; reviewed packs created from it remain separate until you remove them.',
+    },
+    {
+      title: 'Operating profiles, agency frequencies, and Demo ReOC',
+      body: 'ReOC/operator labels, saved profile versions, manual notes, reference limits, aircraft distances, and standing agency frequencies stay in ordinary local preferences, not the encrypted credential vault, and may be included in operating-system backups. The five main tabs (Aviate, Navigate, Comms, Tools, Settings) work offline with no user account, analytics, or cloud sync. The optional Demo ReOC uses bundled invented example values and never enters a real profile. Do not enter passwords here.',
     },
     {
       title: 'ReOC records',
@@ -89,6 +94,19 @@ export default function PrivacyScreen() {
           <Text style={{ fontSize: 14, lineHeight: 21, color: colors.foreground }}>{item.body}</Text>
         </Panel>
       ))}
+      <Panel>
+        <SectionHeading title="Welcome intro" />
+        <Text style={{ fontSize: 14, lineHeight: 20, color: colors.mutedForeground }}>
+          Replay the 5-card quick guide at any time. Replaying does not change your operating source, profiles, or saved data.
+        </Text>
+        <ActionButton
+          secondary
+          icon="help-circle"
+          label="Replay welcome intro"
+          testID="privacy-replay-intro"
+          onPress={() => setUi({ introSeen: false })}
+        />
+      </Panel>
       <Panel>
         <SectionHeading title="Release checklist still required" />
         <Text style={{ fontSize: 13, lineHeight: 20, color: colors.mutedForeground }}>

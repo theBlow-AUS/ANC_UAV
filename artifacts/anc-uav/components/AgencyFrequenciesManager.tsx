@@ -3,6 +3,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { ActionButton, Badge, Callout, Panel, TextField } from '@/components/FieldKit';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
+import { getLocalDateIso } from '@/lib/local-date';
 import {
   AGENCY_FREQUENCY_TYPES,
   AGENCY_FREQUENCY_TYPE_LABELS,
@@ -31,7 +32,7 @@ function emptyDraft(defaultScope: string): AgencyFrequencyDraft {
     sourceKind: 'user',
     sourceLabel: '',
     sourcePage: '',
-    dateChecked: new Date().toISOString().slice(0, 10),
+    dateChecked: getLocalDateIso(),
     operatorScope: defaultScope || ALL_PROFILES_SCOPE,
   };
 }

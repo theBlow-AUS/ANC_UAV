@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import { getLocalDateOffsetIso } from '@/lib/local-date';
 import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading } from '@/components/FieldKit';
 import { CautionBar } from '@/components/CautionBar';
 import { NavigationPacks } from '@/components/NavigationPacks';
@@ -23,7 +24,7 @@ export default function SettingsDataScreen() {
   const { active } = useNavigation();
   const community = useCommunityAviation();
   const [layer, setLayer] = useState<TileLayerId>('openfreemap');
-  const [satDate, setSatDate] = useState(() => new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  const [satDate, setSatDate] = useState(() => getLocalDateOffsetIso(-1));
   const [weatherInfo, setWeatherInfo] = useState<{ snapshot: WeatherSnapshot | null; bytes: number; error: string | null }>({
     snapshot: null,
     bytes: 0,

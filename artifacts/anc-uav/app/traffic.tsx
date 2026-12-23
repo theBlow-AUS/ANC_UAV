@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ActionButton, Badge, DISPLAY, Panel, TextField } from '@/components/FieldKit';
+import { ActionButton, Badge, DISPLAY, FixedBackBar, Panel, TextField } from '@/components/FieldKit';
 import { useEffectiveOperatingSource } from '@/components/SourceChooser';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
@@ -34,7 +34,8 @@ export default function TrafficScreen() {
   const close = () => (router.canGoBack() ? router.back() : router.navigate('/'));
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.background, paddingTop: Math.max(insets.top, 8) }} testID="traffic-screen">
+    <View style={{ flex: 1, backgroundColor: c.background }} testID="traffic-screen">
+      <FixedBackBar title="Traffic" showTitle onBack={close} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{

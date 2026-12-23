@@ -27,7 +27,8 @@
     "test:phase3": "node --test scripts/test-phase3.cjs",
     "test:phase4": "node --test scripts/test-phase4.cjs",
     "test:phase5": "node scripts/test-phase5.cjs",
-    "test:phase5b": "node scripts/test-phase5b.cjs"
+    "test:phase5b": "node scripts/test-phase5b.cjs",
+    "test:phase6": "node scripts/test-phase6.cjs"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
@@ -42,14 +43,11 @@
     "babel-plugin-react-compiler": "^19.0.0-beta-e993439-20250117",
     "create-launch": "0.4.1",
     "expo": "~58.0.16",
-    "expo-blur": "~58.0.5",
     "expo-constants": "~58.0.12",
     "expo-font": "~58.0.9",
     "expo-glass-effect": "~58.0.4",
     "expo-haptics": "~58.0.7",
     "expo-image": "~58.0.16",
-    "expo-image-picker": "~58.0.10",
-    "expo-linear-gradient": "~58.0.3",
     "expo-linking": "~58.0.13",
     "expo-location": "~58.0.20",
     "expo-router": "~58.0.24",
@@ -57,7 +55,6 @@
     "expo-status-bar": "~58.0.3",
     "expo-symbols": "~58.0.4",
     "expo-system-ui": "~58.0.6",
-    "expo-web-browser": "~58.0.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
+import { getLocalDateOffsetIso } from '../lib/local-date';
 import type { OfflinePack, OfflinePackStatus } from '@maplibre/maplibre-react-native';
 import { hasMapLibreNative } from '../lib/maplibre-runtime';
 import { OfflineTileManager as UnavailableDownloads } from './OfflineTileManager.web';
@@ -29,7 +30,7 @@ function prettyBytes(value: number) {
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 function dateYesterday() {
-  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return getLocalDateOffsetIso(-1);
 }
 function statusText(status?: OfflinePackStatus) {
   if (!status) return 'Saved on device';

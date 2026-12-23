@@ -21,7 +21,8 @@ Validate the first native iPhone and iPad build with a small internal tester gro
 | Field | Current value / action |
 | --- | --- |
 | App name | **Aviate.Navigate.Communicate (ANC UAV)** |
-| iOS app display name | Confirm in the first native archive |
+| iOS home-screen display name | **ANC UAV** (`CFBundleDisplayName` in `ios.infoPlist`; full name kept inside the app) |
+| Export compliance | `ITSAppUsesNonExemptEncryption: false` in `ios.infoPlist` (audited: uses only standard OS HTTPS/TLS and iOS Keychain/Android Keystore via `expo-secure-store`) |
 | iOS bundle identifier | `au.replit.ancuav` (provided and set in the current Replit app config; confirm it is available to the Apple developer team before creating the App Store Connect app). Apple does not allow changing it after the app record is created. The approved GitHub update is documentation-only and does not sync app source. |
 | Store version | `1.0.0` in `artifacts/anc-uav/app.json`; confirm it is the intended first store version. |
 | iOS build number | Expo Launch manages the build number. |
@@ -54,16 +55,15 @@ Review these drafts against the actual build, current App Store Connect fields, 
 
 ## 3. Current app notes for testers
 
-### Main sections
+### Five main tabs
 
-| Section | Beta behavior |
+| Tab | Beta behavior |
 | --- | --- |
-| **Aviate** | Displays the selected operator profile, its user-entered limits and aircraft distances, local weather when requested, and traffic-call-script reference. Profile values are unverified operator entries. |
-| **Navigate** | Shows navigation references and measurement tools. A mathematical distance or bearing does not determine airspace applicability or clearance. |
-| **Comms** | Separates radio scripts, incident/statewide FCTAF references, airport-associated frequencies, and spatial references. Incident assignments are entered by the operator, not inferred from GPS. |
-| **Map** | Measures two points; offers optional GPS; downloads OpenStreetMap-style, topographic, or dated satellite-browse tiles on a supported native build; displays optional OpenAIP references. |
+| **Aviate** | Displays the selected operating source (Recreational, read-only Demo ReOC, or My ReOC profile), user-entered limits and aircraft distances, optional local UAV weather, and a one-tap TRAFFIC shortcut. |
+| **Navigate** | Interactive tap-to-measure reference map, optional GPS measurement, downloadable map layers (OpenFreeMap, Geoscience Australia, dated NASA VIIRS), optional OpenAIP overlay, and navigation references. |
+| **Comms** | Separates radio scripts, standing agency frequencies, incident/statewide FCTAF references, airport-associated frequencies, and spatial references. Incident assignments are entered by the operator, not inferred from GPS. |
 | **Tools** | Includes local NOTAM and MET reading aids, distance conversion, coordinate distance/bearing, aerodrome comparison, and wind/temperature comparison. |
-| **Settings** | Holds profiles, contacts, appearance, crew mode, local content, and privacy information. Multi-Crew's COM priority button shows an internal crew-communication reminder; it is not a calling service. |
+| **Settings** | Holds how you fly, profiles and ReOC records, guided manual import (including manuals over 200 pages read in parts), agency frequencies, contacts (`000` blocked), display, data/storage, privacy & about, and replaying the 5-card welcome intro. |
 
 ### Important feature limits
 

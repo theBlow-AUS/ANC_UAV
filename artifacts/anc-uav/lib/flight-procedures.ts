@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
+import { getLocalDateIso } from './local-date';
 import { CASA_BASICS } from '../data/casa-basics';
 import { DEMO_BANNER_TEXT, DEMO_OPERATOR, DEMO_PROCEDURES } from '../data/demo-reoc';
 import { SAMPLE_RADIO_SCRIPTS } from '../data/general-reference';
@@ -131,7 +132,7 @@ export function validateProcedureInput(input: FlightProcedureInput): { ok: true;
       document: document.slice(0, 120),
       version: version.slice(0, 40),
       page: page.slice(0, 80),
-      dateConfirmed: input.confirmed ? (dateConfirmed || new Date().toISOString().slice(0, 10)).slice(0, 40) : '',
+      dateConfirmed: input.confirmed ? (dateConfirmed || getLocalDateIso()).slice(0, 40) : '',
       confirmed: Boolean(input.confirmed),
       ...(carriedFromVersion && !input.confirmed ? { carriedFromVersion } : {}),
     },
@@ -610,7 +611,7 @@ export function createFlightProcedureStore(kv: KvLike = AsyncStorage) {
 
       const resetToUnconfirmed = changedSubstantively && (existing.confirmed || v.value.confirmed);
       const nextConfirmed = changedSubstantively ? false : v.value.confirmed;
-      const nextDateConfirmed = nextConfirmed ? v.value.dateConfirmed || existing.dateConfirmed || new Date().toISOString().slice(0, 10) : '';
+      const nextDateConfirmed = nextConfirmed ? v.value.dateConfirmed || existing.dateConfirmed || getLocalDateIso() : '';
 
       const now = new Date().toISOString();
       const next = state.entries.map((e) => {

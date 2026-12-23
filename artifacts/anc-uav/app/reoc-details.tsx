@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, Share, Text, View } from 'react-native';
+import { getLocalDateIso } from '@/lib/local-date';
 import {
   ActionButton,
   Badge,
@@ -296,7 +297,7 @@ export default function ReocDetailsScreen() {
               setActionError(null);
               try {
                 const text = exportReocRecords(doc);
-                const fileName = `anc-uav-reoc-records-${new Date().toISOString().slice(0, 10)}.json`;
+                const fileName = `anc-uav-reoc-records-${getLocalDateIso()}.json`;
                 if (Platform.OS === 'web') {
                   if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
                     const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
@@ -402,8 +403,8 @@ export default function ReocDetailsScreen() {
                 <TextField label="ReOC number" value={orgReocNum} onChangeText={setOrgReocNum} testID="reoc-edit-number" />
                 <TextField label="ARN" value={orgArn} onChangeText={setOrgArn} testID="reoc-edit-arn" />
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1 }}><ActionButton label="Save details" onPress={() => void handleSaveOrg()} testID="reoc-save-org" /></View>
                   <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingOrg(false)} /></View>
+                  <View style={{ flex: 1 }}><ActionButton label="Save details" onPress={() => void handleSaveOrg()} testID="reoc-save-org" /></View>
                 </View>
               </View>
             ) : (
@@ -505,8 +506,8 @@ export default function ReocDetailsScreen() {
               <TextField label="Holder" value={aHolder} onChangeText={setAHolder} />
               <TextField label="Expiry date (e.g. 31 Dec 2027)" value={aExpiry} onChangeText={setAExpiry} testID="reoc-approval-expiry" />
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton label="Save approval" onPress={() => void handleSaveApproval()} testID="reoc-save-approval" /></View>
                 <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingApprovalId(null)} /></View>
+                <View style={{ flex: 1 }}><ActionButton label="Save approval" onPress={() => void handleSaveApproval()} testID="reoc-save-approval" /></View>
               </View>
             </Panel>
           ) : null}
@@ -599,8 +600,8 @@ export default function ReocDetailsScreen() {
               <TextField label="ARN (optional)" value={pArn} onChangeText={setPArn} />
               <TextField label="Phone (optional)" value={pPhone} onChangeText={setPPhone} />
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton label="Save person" onPress={() => void handleSavePerson()} testID="reoc-save-person" /></View>
                 <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingPersonId(null)} /></View>
+                <View style={{ flex: 1 }}><ActionButton label="Save person" onPress={() => void handleSavePerson()} testID="reoc-save-person" /></View>
               </View>
             </Panel>
           ) : null}
@@ -650,8 +651,8 @@ export default function ReocDetailsScreen() {
               <TextField label="Phone number (000 blocked)" value={cNum} onChangeText={setCNum} keyboardType="phone-pad" testID="reoc-contact-num" />
               <TextField label="When to use (optional)" value={cWhen} onChangeText={setCWhen} />
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton label="Save contact" onPress={() => void handleSaveContact()} testID="reoc-save-contact" /></View>
                 <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingContactId(null)} /></View>
+                <View style={{ flex: 1 }}><ActionButton label="Save contact" onPress={() => void handleSaveContact()} testID="reoc-save-contact" /></View>
               </View>
             </Panel>
           ) : null}
@@ -712,8 +713,8 @@ export default function ReocDetailsScreen() {
               <TextField label="Heading / section" value={rHeading} onChangeText={setRHeading} placeholder="e.g. Night visual observer" testID="reoc-req-heading" />
               <TextField label="Wording" value={rWording} onChangeText={setRWording} multiline testID="reoc-req-wording" />
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton label="Save requirement" onPress={() => void handleSaveRequirement()} testID="reoc-save-req" /></View>
                 <View style={{ flex: 1 }}><ActionButton secondary label="Cancel" onPress={() => setEditingReqId(null)} /></View>
+                <View style={{ flex: 1 }}><ActionButton label="Save requirement" onPress={() => void handleSaveRequirement()} testID="reoc-save-req" /></View>
               </View>
             </Panel>
           ) : null}

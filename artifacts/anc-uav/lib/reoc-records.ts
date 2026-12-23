@@ -396,8 +396,8 @@ export function approvalExpiryStatus(expiryDate: string, now = new Date()): Expi
       message: 'Expiry not readable: check the original instrument.',
     };
   }
-  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const diffDays = Math.floor((parsed.getTime() - todayUtc) / 86_400_000);
+  const todayLocal = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.floor((parsed.getTime() - todayLocal) / 86_400_000);
   if (diffDays < 0) {
     return {
       state: 'expired',

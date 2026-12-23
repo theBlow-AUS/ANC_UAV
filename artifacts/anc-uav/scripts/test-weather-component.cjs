@@ -102,6 +102,7 @@ function harness({ storageValues = {}, permission = { granted: true, status: 'gr
       ActionButton: 'ActionButton',
       Badge: 'Badge',
       Callout: 'Callout',
+      CheckRow: 'CheckRow',
       Panel: 'Panel',
       SectionHeading: 'SectionHeading',
     },
@@ -387,7 +388,7 @@ test('revoking consent persists across remount and clearing removes saved weathe
     element(h.render(), 'weather-consent').props.onPress();
     await flush();
     assert.equal(h.values.has(weather.WEATHER_CONSENT_KEY), false);
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, false);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, false);
 
     h.unmount();
     const remounted = harness({ storageValues: Object.fromEntries(h.values) });
@@ -411,7 +412,7 @@ test('revoking consent persists across remount and clearing removes saved weathe
       const afterClear = harness({ storageValues: Object.fromEntries(remounted.values) });
       try {
         await ready(afterClear);
-        assert.equal(element(afterClear.render(), 'weather-consent').props.accessibilityState.checked, false);
+        assert.equal(element(afterClear.render(), 'weather-consent').props.checked, false);
         assert.equal(element(afterClear.render(), 'weather-refresh').props.disabled, true);
       } finally {
         afterClear.unmount();
@@ -441,14 +442,14 @@ test('failed consent revocation keeps the accepted state visible and can be retr
     await flush();
 
     assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, true);
     assert.match(text(h.render()), /Consent is still saved and enabled/);
     assert.match(text(h.render()), /Saved requested area:/);
 
     element(h.render(), 'weather-consent').props.onPress();
     await flush();
     assert.equal(h.values.has(weather.WEATHER_CONSENT_KEY), false);
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, false);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, false);
   } finally {
     h.unmount();
   }
@@ -470,7 +471,7 @@ test('failed forecast clearing preserves visible state and partial success stays
     await flush();
     assert.equal(h.values.get(weather.WEATHER_CACHE_KEY), cache);
     assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, true);
     assert.match(text(h.render()), /forecast and consent are unchanged/);
     assert.match(text(h.render()), /Saved requested area:/);
 
@@ -479,7 +480,7 @@ test('failed forecast clearing preserves visible state and partial success stays
     await flush();
     assert.equal(h.values.has(weather.WEATHER_CACHE_KEY), false);
     assert.equal(h.values.get(weather.WEATHER_CONSENT_KEY), 'accepted');
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, true);
     assert.doesNotMatch(text(h.render()), /Saved requested area:/);
     assert.match(text(h.render()), /forecast was cleared, but consent is still saved/);
 
@@ -487,7 +488,7 @@ test('failed forecast clearing preserves visible state and partial success stays
     await flush();
     assert.equal(h.values.has(weather.WEATHER_CACHE_KEY), false);
     assert.equal(h.values.has(weather.WEATHER_CONSENT_KEY), false);
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, false);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, false);
   } finally {
     h.unmount();
   }
@@ -509,7 +510,7 @@ test('failed forecast writes preserve the prior saved forecast and refresh can b
     h.failNextStorage('setItem', weather.WEATHER_CACHE_KEY);
     await startRefresh(h);
     assert.equal(h.values.get(weather.WEATHER_CACHE_KEY), cache);
-    assert.equal(element(h.render(), 'weather-consent').props.accessibilityState.checked, true);
+    assert.equal(element(h.render(), 'weather-consent').props.checked, true);
     assert.match(text(h.render()), /Any saved forecast is unchanged/);
     assert.match(text(h.render()), /Saved requested area:/);
 

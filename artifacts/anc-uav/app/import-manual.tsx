@@ -1,7 +1,8 @@
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { ActionButton, Badge, Callout, Panel, Screen, SectionHeading, Seg, TextField } from '@/components/FieldKit';
+import { ActionButton, Badge, Callout, CheckRow, Panel, Screen, SectionHeading, Seg, TextField } from '@/components/FieldKit';
+import { getLocalDateIso } from '@/lib/local-date';
 import { useAppData } from '@/context/AppDataContext';
 import { useColors } from '@/hooks/useColors';
 import { useUi } from '@/hooks/useUi';
@@ -253,7 +254,9 @@ export default function ImportManualScreen() {
   function onChooseFilePress() {
     if (busy) return;
     if (!state.rightsConfirmed) {
-      setError('Confirm that you are permitted to keep this copy on this device before choosing a file.');
+      setHighlightRights(true);
+      setError('Tick the permission box below before choosing a file.');
+      scrollRef.current?.scrollTo?.({ y: Math.max(0, rightsRowY.current - 20), animated: true });
       return;
     }
     if (hasUnsavedReviewDecisions(state)) {
@@ -721,7 +724,7 @@ export default function ImportManualScreen() {
           sourceKind: 'manual',
           sourceLabel: cleanTitle,
           sourcePage: f.pageNumber !== null ? String(f.pageNumber) : f.sectionLabel,
-          dateChecked: new Date().toISOString().slice(0, 10),
+          dateChecked: getLocalDateIso(),
           operatorScope: opName,
         });
         if (res.ok) freqCount += 1;
@@ -764,7 +767,7 @@ export default function ImportManualScreen() {
             document: cleanTitle,
             version: verLabel,
             page: p.pageRangeLabel,
-            dateConfirmed: new Date().toISOString().slice(0, 10),
+            dateConfirmed: getLocalDateIso(),
             confirmed: true,
           });
           if (res.ok) procCount += 1;
@@ -808,8 +811,113 @@ export default function ImportManualScreen() {
     }
   }
 
+  const scrollRef = useRef<any>(null);
+  const [highlightRights, setHighlightRights] = useState(false);
+  const [highlightOwnership, setHighlightOwnership] = useState(false);
+  const [expandedStrippedIds, setExpandedStrippedIds] = useState<Record<string, boolean>>({});
+  const rightsRowY = useRef(0);
+  const ownershipRowY = useRef(0);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo?.({ y: 0, animated: false });
+    setHighlightRights(false);
+    setHighlightOwnership(false);
+  }, [state.step]);
+
+  function handleImportBack() {
+    setError(null);
+    if (state.step === 3) {
+      updateProgress({ step: 1 });
+      return;
+    }
+    if (state.step === 4) {
+      updateProgress({ step: 3 });
+      return;
+    }
+    if (state.step === 5) {
+      updateProgress({ step: 4 });
+      return;
+    }
+    if (router.canGoBack()) router.back();
+    else router.navigate('/');
+  }
+
+  function handleStep3Next() {
+    if (!state.ownership) {
+      setHighlightOwnership(true);
+      setError('Choose what this document is before continuing.');
+      scrollRef.current?.scrollTo?.({ y: Math.max(0, ownershipRowY.current - 20), animated: true });
+      return;
+    }
+    setHighlightOwnership(false);
+    if (!canFillOperatorStores(state.ownership)) {
+      void saveReviewedImport();
+      return;
+    }
+    if (!cleanSuggestedOperatorName(state.operatorName)) {
+      setError('Enter your operator name before continuing.');
+      scrollRef.current?.scrollTo?.({ y: 0, animated: true });
+      return;
+    }
+    setError(null);
+    updateProgress({
+      step: 4,
+      operatorName: cleanSuggestedOperatorName(state.operatorName),
+      manualTitle: cleanManualTitle(state.manualTitle),
+      manualVersion: cleanManualVersion(state.manualVersion),
+    });
+  }
+
+  const keptPeopleCount = state.acceptedPeopleIds.length;
+  const totalPeopleCount = reocExtraction?.keyPeople.length ?? 0;
+  const keptContactsCount = state.acceptedContactIds.length;
+  const totalContactsCount = reocExtraction?.contacts.length ?? 0;
+  const keptFreqCount = state.acceptedFrequencyIds.length;
+  const totalFreqCount = freqSuggestions.length;
+  const keptApprovalsCount = state.acceptedApprovalIds.length;
+  const totalApprovalsCount = allApprovals.length;
+  const keptReqCount = state.acceptedRequirementIds.length;
+  const totalReqCount = reocExtraction?.requirements.length ?? 0;
+  const confirmedProcCount = getConfirmedProcCount();
+  const totalProcCount = procSuggestions.length;
+  const likelyProcs = procSuggestions.filter((p) => p.confidence !== 'possible');
+  const possibleProcs = procSuggestions.filter((p) => p.confidence === 'possible');
+
+  const importFooter =
+    state.step === 3 ? (
+      <ActionButton
+        label={canFillOperatorStores(state.ownership) ? 'Next' : 'Finish'}
+        icon="arrow-right"
+        onPress={handleStep3Next}
+        testID="import-next-3"
+      />
+    ) : state.step === 4 ? (
+      <ActionButton
+        label="Next"
+        icon="arrow-right"
+        onPress={() => updateProgress({ step: 5 })}
+        testID="import-next-4"
+      />
+    ) : state.step === 5 ? (
+      <ActionButton
+        label={busy ? 'Saving…' : 'Save'}
+        icon="save"
+        disabled={busy}
+        onPress={() => void saveReviewedImport(false)}
+        testID="import-save"
+      />
+    ) : undefined;
+
   return (
-    <Screen eyebrow="Guided import" title="Import operations manual" subtitle="Offline on this device. Nothing is saved until you review it." back>
+    <Screen
+      eyebrow="Guided import"
+      title="Import operations manual"
+      subtitle="Offline on this device. Nothing is saved until you review it."
+      back
+      onBack={handleImportBack}
+      scrollRef={scrollRef}
+      footer={importFooter}
+    >
       {/* Progress line */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 10 }} testID="import-progress-line">
         {STEPS.map((s) => (
@@ -845,20 +953,19 @@ export default function ImportManualScreen() {
           <Callout title="PDF reading">
             PDF reading needs the installed iPhone or iPad app. Word (.docx), plain text, and Markdown also work in the browser.
           </Callout>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: state.rightsConfirmed }}
-            onPress={() => updateProgress({ rightsConfirmed: !state.rightsConfirmed })}
-            testID="import-rights-checkbox"
-            style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}
-          >
-            <Badge tone={state.rightsConfirmed ? 'good' : 'warning'}>
-              {state.rightsConfirmed ? 'CONFIRMED' : 'REQUIRED'}
-            </Badge>
-            <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-              I am permitted to keep this copy and its extracted text on this device.
-            </Text>
-          </Pressable>
+          <View onLayout={(e) => { rightsRowY.current = e.nativeEvent.layout.y; }}>
+            <CheckRow
+              checked={state.rightsConfirmed}
+              highlighted={highlightRights && !state.rightsConfirmed}
+              onPress={() => {
+                setHighlightRights(false);
+                updateProgress({ rightsConfirmed: !state.rightsConfirmed });
+              }}
+              testID="import-rights-checkbox"
+              label="I am permitted to keep this copy on this device"
+              detail="Includes keeping its extracted text on this device."
+            />
+          </View>
 
           {confirmStartAgain ? (
             <Callout title="Start again with a new manual?" tone="warning">
@@ -1092,70 +1199,32 @@ export default function ImportManualScreen() {
             </Callout>
           ) : null}
 
-          {OWNERSHIP_OPTIONS.map((opt) => {
-            const selected = state.ownership === opt.value;
-            return (
-              <Pressable
-                key={opt.value}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => updateProgress({ ownership: opt.value })}
-                testID={`ownership-${opt.value}`}
-                style={{
-                  minHeight: 54,
-                  padding: 10,
-                  borderWidth: selected ? 3 : 1,
-                  borderColor: selected ? c.ink : c.border,
-                  backgroundColor: selected ? c.background : c.card,
-                  gap: 4,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>{opt.label}</Text>
-                  {selected ? <Badge tone={opt.value === 'own_operator' ? 'good' : 'warning'}>SELECTED</Badge> : null}
-                </View>
-                <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>{opt.detail}</Text>
-              </Pressable>
-            );
-          })}
+          <View onLayout={(e) => { ownershipRowY.current = e.nativeEvent.layout.y; }} style={{ gap: 8 }}>
+            {OWNERSHIP_OPTIONS.map((opt) => {
+              const selected = state.ownership === opt.value;
+              return (
+                <CheckRow
+                  key={opt.value}
+                  variant="radio"
+                  checked={selected}
+                  highlighted={highlightOwnership && !state.ownership}
+                  onPress={() => {
+                    setHighlightOwnership(false);
+                    updateProgress({ ownership: opt.value });
+                  }}
+                  testID={`ownership-${opt.value}`}
+                  label={opt.label}
+                  detail={opt.detail}
+                />
+              );
+            })}
+          </View>
 
           {state.ownership && !canFillOperatorStores(state.ownership) ? (
             <Callout title="Reference only" tone="warning">
               Only "My operator's manual" can fill a profile, ReOC record, or procedure. You can still browse all extracted passages for reference.
             </Callout>
           ) : null}
-
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-            <View style={{ flex: 1 }}>
-              <ActionButton secondary label="Back" onPress={() => updateProgress({ step: 1 })} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <ActionButton
-                label={canFillOperatorStores(state.ownership) ? 'Next' : 'Finish'}
-                icon="arrow-right"
-                disabled={!state.ownership}
-                onPress={() => {
-                  if (!state.ownership) return;
-                  if (!canFillOperatorStores(state.ownership)) {
-                    void saveReviewedImport();
-                    return;
-                  }
-                  if (!cleanSuggestedOperatorName(state.operatorName)) {
-                    setError('Enter your operator name before continuing.');
-                    return;
-                  }
-                  setError(null);
-                  updateProgress({
-                    step: 4,
-                    operatorName: cleanSuggestedOperatorName(state.operatorName),
-                    manualTitle: cleanManualTitle(state.manualTitle),
-                    manualVersion: cleanManualVersion(state.manualVersion),
-                  });
-                }}
-                testID="import-next-3"
-              />
-            </View>
-          </View>
         </Panel>
       ) : null}
 
@@ -1251,30 +1320,24 @@ export default function ImportManualScreen() {
           })}
 
           {(activeDraftProposal?.aircraftCandidates.length ?? 0) > 0 ? (
-            <View style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Aircraft distances found</Text>
+            <View style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
+                {`Aircraft: ${state.selectedAircraftIds.length} of ${activeDraftProposal?.aircraftCandidates.length ?? 0} kept`}
+              </Text>
               {activeDraftProposal?.aircraftCandidates.map((ac) => {
                 const kept = state.selectedAircraftIds.includes(ac.id);
                 return (
-                  <Pressable
+                  <CheckRow
                     key={ac.id}
+                    checked={kept}
                     onPress={() => updateProgress({ selectedAircraftIds: toggleId(state.selectedAircraftIds, ac.id) })}
-                    style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                  >
-                    <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                    <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                      {ac.name} · {ac.distanceM} m ({ac.distanceNote})
-                    </Text>
-                  </Pressable>
+                    label={`Keep ${ac.name} (${ac.distanceM} m)`}
+                    detail={ac.distanceNote}
+                  />
                 );
               })}
             </View>
           ) : null}
-
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => updateProgress({ step: 3 })} /></View>
-            <View style={{ flex: 1 }}><ActionButton label="Next" icon="arrow-right" onPress={() => updateProgress({ step: 5 })} testID="import-next-4" /></View>
-          </View>
         </Panel>
       ) : null}
 
@@ -1305,20 +1368,23 @@ export default function ImportManualScreen() {
           </View>
 
           {state.activeGroup === 'people' ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Key people</Text>
-              {(reocExtraction?.keyPeople.length ?? 0) === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-people">
+                {`People: ${keptPeopleCount} of ${totalPeopleCount} kept`}
+              </Text>
+              {totalPeopleCount === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No key people found in this manual.</Text>
               ) : (
                 reocExtraction?.keyPeople.map((p) => {
                   const kept = state.acceptedPeopleIds.includes(p.id);
                   return (
-                    <Pressable key={p.id} onPress={() => updateProgress({ acceptedPeopleIds: toggleId(state.acceptedPeopleIds, p.id) })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}>
-                      <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                      <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                        {p.position}: {p.name} ({formatPageOrSection(p.sourcePage)})
-                      </Text>
-                    </Pressable>
+                    <CheckRow
+                      key={p.id}
+                      checked={kept}
+                      onPress={() => updateProgress({ acceptedPeopleIds: toggleId(state.acceptedPeopleIds, p.id) })}
+                      label={`Keep ${p.position}: ${p.name}`}
+                      detail={formatPageOrSection(p.sourcePage)}
+                    />
                   );
                 })
               )}
@@ -1326,20 +1392,24 @@ export default function ImportManualScreen() {
           ) : null}
 
           {state.activeGroup === 'contacts' ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Contacts (000 is always blocked)</Text>
-              {(reocExtraction?.contacts.length ?? 0) === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-contacts">
+                {`Contacts: ${keptContactsCount} of ${totalContactsCount} kept`}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>000 is always blocked.</Text>
+              {totalContactsCount === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No operator contacts found in this manual.</Text>
               ) : (
                 reocExtraction?.contacts.map((ct) => {
                   const kept = state.acceptedContactIds.includes(ct.id);
                   return (
-                    <Pressable key={ct.id} onPress={() => updateProgress({ acceptedContactIds: toggleId(state.acceptedContactIds, ct.id) })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}>
-                      <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                      <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                        {ct.nameOrRole}: {ct.number} ({formatPageOrSection(ct.sourcePage)})
-                      </Text>
-                    </Pressable>
+                    <CheckRow
+                      key={ct.id}
+                      checked={kept}
+                      onPress={() => updateProgress({ acceptedContactIds: toggleId(state.acceptedContactIds, ct.id) })}
+                      label={`Keep this contact: ${ct.nameOrRole}`}
+                      detail={`${ct.number} · ${formatPageOrSection(ct.sourcePage)}`}
+                    />
                   );
                 })
               )}
@@ -1347,23 +1417,23 @@ export default function ImportManualScreen() {
           ) : null}
 
           {state.activeGroup === 'frequencies' ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Standing agency frequencies</Text>
-              {freqSuggestions.length === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-frequencies">
+                {`Frequencies: ${keptFreqCount} of ${totalFreqCount} kept`}
+              </Text>
+              {totalFreqCount === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No agency voice frequencies found in this manual.</Text>
               ) : (
                 freqSuggestions.map((f) => {
                   const kept = state.acceptedFrequencyIds.includes(f.id);
                   return (
-                    <Pressable key={f.id} onPress={() => updateProgress({ acceptedFrequencyIds: toggleId(state.acceptedFrequencyIds, f.id) })} style={{ minHeight: 48, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6, gap: 4 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                        <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '800', flex: 1 }}>
-                          {f.name} · {f.value} ({f.sectionLabel})
-                        </Text>
-                      </View>
-                      <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }}>{f.sourceExcerpt}</Text>
-                    </Pressable>
+                    <CheckRow
+                      key={f.id}
+                      checked={kept}
+                      onPress={() => updateProgress({ acceptedFrequencyIds: toggleId(state.acceptedFrequencyIds, f.id) })}
+                      label={`Keep ${f.name} · ${f.value}`}
+                      detail={`${f.sectionLabel} — ${f.sourceExcerpt}`}
+                    />
                   );
                 })
               )}
@@ -1371,20 +1441,24 @@ export default function ImportManualScreen() {
           ) : null}
 
           {state.activeGroup === 'approvals' ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>CASA approvals (saved unconfirmed)</Text>
-              {allApprovals.length === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-approvals">
+                {`Approvals: ${keptApprovalsCount} of ${totalApprovalsCount} kept`}
+              </Text>
+              <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>CASA approvals are saved unconfirmed until checked on file.</Text>
+              {totalApprovalsCount === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No CASA approval instruments found in this file.</Text>
               ) : (
                 allApprovals.map((a) => {
                   const kept = state.acceptedApprovalIds.includes(a.id);
                   return (
-                    <Pressable key={a.id} onPress={() => updateProgress({ acceptedApprovalIds: toggleId(state.acceptedApprovalIds, a.id) })} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6 }}>
-                      <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                      <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '700', flex: 1 }}>
-                        {a.instrumentNumber} ({a.allows}){a.expiryDate ? ` · Expires ${a.expiryDate}` : ''}
-                      </Text>
-                    </Pressable>
+                    <CheckRow
+                      key={a.id}
+                      checked={kept}
+                      onPress={() => updateProgress({ acceptedApprovalIds: toggleId(state.acceptedApprovalIds, a.id) })}
+                      label={`Keep ${a.instrumentNumber} (${a.allows})`}
+                      detail={a.expiryDate ? `Expires ${a.expiryDate}` : undefined}
+                    />
                   );
                 })
               )}
@@ -1393,9 +1467,11 @@ export default function ImportManualScreen() {
 
           {/* B8: Requirements show first 30 with "Showing 30 of N" and Show more */}
           {state.activeGroup === 'requirements' ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Requirements</Text>
-              {(reocExtraction?.requirements.length ?? 0) === 0 ? (
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-requirements">
+                {`Requirements: ${keptReqCount} of ${totalReqCount} kept`}
+              </Text>
+              {totalReqCount === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }}>No requirements extracted from this manual.</Text>
               ) : (
                 <>
@@ -1405,15 +1481,13 @@ export default function ImportManualScreen() {
                   {reocExtraction!.requirements.slice(0, reqVisibleCount).map((r) => {
                     const kept = state.acceptedRequirementIds.includes(r.id);
                     return (
-                      <Pressable key={r.id} onPress={() => updateProgress({ acceptedRequirementIds: toggleId(state.acceptedRequirementIds, r.id) })} style={{ minHeight: 48, borderTopWidth: 1, borderTopColor: c.border, paddingVertical: 6, gap: 4 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Badge tone={kept ? 'good' : 'muted'}>{kept ? 'KEEP' : 'SKIP'}</Badge>
-                          <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800', flex: 1 }}>
-                            {r.operation} · {r.group} ({formatPageOrSection(r.sourcePage)})
-                          </Text>
-                        </View>
-                        <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>{r.exactWording}</Text>
-                      </Pressable>
+                      <CheckRow
+                        key={r.id}
+                        checked={kept}
+                        onPress={() => updateProgress({ acceptedRequirementIds: toggleId(state.acceptedRequirementIds, r.id) })}
+                        label={`Keep ${r.operation} · ${r.group} (${formatPageOrSection(r.sourcePage)})`}
+                        detail={r.exactWording}
+                      />
                     );
                   })}
                   {reqVisibleCount < reocExtraction!.requirements.length ? (
@@ -1431,14 +1505,17 @@ export default function ImportManualScreen() {
           ) : null}
 
           {state.activeGroup === 'procedures' ? (
-            <View style={{ gap: 8 }}>
-              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>Procedures & radio scripts</Text>
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="import-count-procedures">
+                {`Procedures: ${confirmedProcCount} of ${totalProcCount} confirmed`}
+              </Text>
               {procSuggestions.length === 0 ? (
                 <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14) }} testID="procedures-not-found">
                   Not found in this manual. Never written or copied from another operator.
                 </Text>
               ) : (
-                procSuggestions.map((p) => {
+                [...likelyProcs, ...possibleProcs].map((p, idx) => {
+                  const isFirstPossible = p.confidence === 'possible' && idx === likelyProcs.length;
                   const decision = state.confirmedProcedures[p.id];
                   const selectedOps = getSelectedOpsForProc(p.id, p.operationType);
                   const confirmed = Boolean(decision?.confirmed);
@@ -1446,196 +1523,221 @@ export default function ImportManualScreen() {
                   const tooLong = currentWording.length > PROCEDURE_SAVE_CHAR_LIMIT;
                   const needsIncompleteAck = p.mayBeIncomplete && !decision?.incompleteChecked;
                   const sourceExpanded = Boolean(expandedSourceIds[p.id]);
+                  const strippedExpanded = Boolean(expandedStrippedIds[p.id]);
+                  const strippedLines = p.strippedHeaderLines ?? [];
                   const locLabel = p.pageStart !== null ? `p. ${p.pageRangeLabel}` : p.pageRangeLabel;
 
                   return (
-                    <View key={p.id} style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 6 }} testID={`suggested-proc-${p.id}`}>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                        <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800', flex: 1 }}>
-                          {p.heading} ({PROCEDURE_SITUATION_LABELS[p.situation]} · {locLabel})
-                        </Text>
-                        {p.mayBeIncomplete ? <Badge tone="warning">Check: may be incomplete</Badge> : null}
-                      </View>
-                      {p.incompleteReason ? (
-                        <Text style={{ color: c.destructive, fontSize: ui.fs(13), fontWeight: '700' }}>{p.incompleteReason}</Text>
+                    <View key={p.id} style={{ gap: 8 }}>
+                      {isFirstPossible ? (
+                        <View style={{ borderTopWidth: 3, borderTopColor: c.ink, paddingTop: 10 }}>
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }} testID="possible-matches-heading">
+                            Possible matches
+                          </Text>
+                          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13) }}>
+                            These passages matched procedure keywords with lower certainty. Check before confirming.
+                          </Text>
+                        </View>
                       ) : null}
-                      {tooLong ? (
-                        <Callout title="Wording exceeds 4,000-character limit" tone="danger">
-                          {`This wording is ${currentWording.length.toLocaleString()} characters. Edit it to ${PROCEDURE_SAVE_CHAR_LIMIT.toLocaleString()} characters or fewer after checking your manual before confirming.`}
-                        </Callout>
-                      ) : null}
+                      <View style={{ borderTopWidth: 2, borderTopColor: c.border, paddingTop: 10, gap: 8 }} testID={`suggested-proc-${p.id}`}>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(16), fontWeight: '800', flex: 1 }}>
+                            {p.heading} ({PROCEDURE_SITUATION_LABELS[p.situation]} · {locLabel})
+                          </Text>
+                          {p.mayBeIncomplete ? <Badge tone="warning">Check: may be incomplete</Badge> : null}
+                        </View>
+                        {p.incompleteReason ? (
+                          <Text style={{ color: c.destructive, fontSize: ui.fs(14), fontWeight: '700' }}>{p.incompleteReason}</Text>
+                        ) : null}
+                        {tooLong ? (
+                          <Callout title="Wording exceeds 4,000-character limit" tone="danger">
+                            {`This wording is ${currentWording.length.toLocaleString()} characters. Edit it to ${PROCEDURE_SAVE_CHAR_LIMIT.toLocaleString()} characters or fewer after checking your manual before confirming.`}
+                          </Callout>
+                        ) : null}
 
-                      {procEditingId === p.id ? (
-                        <View style={{ gap: 6 }}>
-                          <TextField
-                            label="Edit procedure wording (leaves unconfirmed)"
-                            value={procEditDraft}
-                            onChangeText={setProcEditDraft}
-                            multiline
-                            testID={`edit-proc-input-${p.id}`}
-                          />
-                          <View style={{ flexDirection: 'row', gap: 8 }}>
-                            <View style={{ flex: 1 }}>
-                              <ActionButton secondary label="Cancel" onPress={() => setProcEditingId(null)} />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <ActionButton
-                                label="Save edit"
-                                onPress={() => {
-                                  updateProgress({
-                                    confirmedProcedures: {
-                                      ...state.confirmedProcedures,
-                                      [p.id]: {
-                                        ...decision,
-                                        confirmed: false,
-                                        editedWording: procEditDraft.trim(),
-                                        operationType: selectedOps[0],
-                                        operationTypes: selectedOps,
+                        {procEditingId === p.id ? (
+                          <View style={{ gap: 6 }}>
+                            <TextField
+                              label="Edit procedure wording (leaves unconfirmed)"
+                              value={procEditDraft}
+                              onChangeText={setProcEditDraft}
+                              multiline
+                              testID={`edit-proc-input-${p.id}`}
+                            />
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <View style={{ flex: 1 }}>
+                                <ActionButton secondary label="Cancel" onPress={() => setProcEditingId(null)} />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <ActionButton
+                                  label="Save edit"
+                                  onPress={() => {
+                                    updateProgress({
+                                      confirmedProcedures: {
+                                        ...state.confirmedProcedures,
+                                        [p.id]: {
+                                          ...decision,
+                                          confirmed: false,
+                                          editedWording: procEditDraft.trim(),
+                                          operationType: selectedOps[0],
+                                          operationTypes: selectedOps,
+                                        },
                                       },
-                                    },
-                                  });
-                                  setProcEditingId(null);
-                                }}
-                                testID={`save-proc-edit-${p.id}`}
-                              />
+                                    });
+                                    setProcEditingId(null);
+                                  }}
+                                  testID={`save-proc-edit-${p.id}`}
+                                />
+                              </View>
                             </View>
                           </View>
-                        </View>
-                      ) : (
-                        <>
-                          <Text selectable style={{ color: c.foreground, fontSize: ui.fs(14), lineHeight: 20 }}>
-                            {currentWording}
-                          </Text>
-                          <ActionButton
-                            secondary
-                            icon="edit-2"
-                            label="Edit wording"
-                            onPress={() => {
-                              setProcEditingId(p.id);
-                              setProcEditDraft(currentWording);
-                            }}
-                            testID={`edit-proc-btn-${p.id}`}
-                          />
-                        </>
-                      )}
+                        ) : (
+                          <>
+                            <Text selectable style={{ color: c.foreground, fontSize: ui.fs(15), lineHeight: 22 }}>
+                              {currentWording}
+                            </Text>
+                            <ActionButton
+                              secondary
+                              icon="edit-2"
+                              label="Edit wording"
+                              onPress={() => {
+                                setProcEditingId(p.id);
+                                setProcEditDraft(currentWording);
+                              }}
+                              testID={`edit-proc-btn-${p.id}`}
+                            />
+                          </>
+                        )}
 
-                      {/* A2: Full source page text of ALL pages spanned (scrollable / expandable) */}
-                      <View style={{ backgroundColor: c.background, borderLeftWidth: 3, borderLeftColor: c.border, padding: 8, gap: 6 }}>
-                        <Pressable
-                          onPress={() => setExpandedSourceIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
-                          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 36 }}
-                          testID={`toggle-source-text-${p.id}`}
-                        >
-                          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12), fontWeight: '800' }}>
-                            SOURCE PAGE TEXT ({sourceExpanded ? 'HIDE FULL TEXT' : 'SHOW FULL SOURCE'})
-                          </Text>
-                        </Pressable>
-                        {sourceExpanded ? (
-                          <ScrollView style={{ maxHeight: 320 }} nestedScrollEnabled>
-                            <Text selectable style={{ color: c.mutedForeground, fontSize: ui.fs(12), lineHeight: 18 }}>
+                        {/* Full source page text + B1 stripped page headers disclosure */}
+                        <View style={{ backgroundColor: c.background, borderLeftWidth: 3, borderLeftColor: c.border, padding: 8, gap: 6 }}>
+                          <Pressable
+                            onPress={() => setExpandedSourceIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
+                            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44 }}
+                            testID={`toggle-source-text-${p.id}`}
+                          >
+                            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>
+                              SOURCE PAGE TEXT ({sourceExpanded ? 'HIDE FULL TEXT' : 'SHOW FULL SOURCE'})
+                            </Text>
+                          </Pressable>
+                          {sourceExpanded ? (
+                            <ScrollView style={{ maxHeight: 320 }} nestedScrollEnabled>
+                              <Text selectable style={{ color: c.mutedForeground, fontSize: ui.fs(12), lineHeight: 18 }}>
+                                {p.sourcePageText}
+                              </Text>
+                            </ScrollView>
+                          ) : (
+                            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }} numberOfLines={4}>
                               {p.sourcePageText}
                             </Text>
-                          </ScrollView>
-                        ) : (
-                          <Text style={{ color: c.mutedForeground, fontSize: ui.fs(12) }} numberOfLines={4}>
-                            {p.sourcePageText}
-                          </Text>
-                        )}
-                      </View>
-
-                      {/* A3: Operation type with reason or multi-select when unstated */}
-                      <View style={{ gap: 6 }}>
-                        <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '800' }}>
-                          {p.operationType
-                            ? `Detected: ${p.operationType}${p.operationTypeReason ? ` (${p.operationTypeReason})` : ''}`
-                            : 'Which operations does this apply to? (pick one or more)'}
-                        </Text>
-                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                          {OPERATION_TYPES.map((op) => {
-                            const active = selectedOps.includes(op);
-                            return (
+                          )}
+                          {strippedLines.length > 0 ? (
+                            <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingTop: 6, gap: 4 }}>
                               <Pressable
-                                key={op}
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked: active }}
-                                onPress={() => toggleProcOp(p.id, op, p.operationType)}
-                                testID={`proc-op-${p.id}-${op}`}
-                                style={{
-                                  minHeight: 44,
-                                  paddingHorizontal: 14,
-                                  justifyContent: 'center',
-                                  borderWidth: 2,
-                                  borderColor: c.ink,
-                                  backgroundColor: active ? c.ink : c.background,
-                                }}
+                                onPress={() => setExpandedStrippedIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
+                                style={{ minHeight: 44, justifyContent: 'center' }}
+                                testID={`toggle-stripped-headers-${p.id}`}
                               >
-                                <Text style={{ color: active ? c.background : c.foreground, fontWeight: '800', fontSize: ui.fs(13) }}>
-                                  {op}
+                                <Text style={{ color: c.mutedForeground, fontSize: ui.fs(13), fontWeight: '800' }}>
+                                  {`Lines removed as page headers (${strippedLines.length}) — ${strippedExpanded ? 'Hide' : 'Show'}`}
                                 </Text>
                               </Pressable>
-                            );
-                          })}
+                              {strippedExpanded ? (
+                                <Text selectable style={{ color: c.mutedForeground, fontSize: ui.fs(12), lineHeight: 18 }}>
+                                  {strippedLines.join('\n')}
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : null}
                         </View>
-                      </View>
 
-                      {/* A2: Second deliberate step when flagged incomplete */}
-                      {p.mayBeIncomplete ? (
-                        <Pressable
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: Boolean(decision?.incompleteChecked) }}
-                          onPress={() =>
+                        {/* Operation types as CheckRow controls */}
+                        <View style={{ gap: 6 }}>
+                          <Text style={{ color: c.foreground, fontSize: ui.fs(14), fontWeight: '800' }}>
+                            {p.operationType
+                              ? `Detected: ${p.operationType}${p.operationTypeReason ? ` (${p.operationTypeReason})` : ''}`
+                              : 'Which operations does this apply to? (pick one or more)'}
+                          </Text>
+                          <View style={{ gap: 6 }}>
+                            {OPERATION_TYPES.map((op) => {
+                              const active = selectedOps.includes(op);
+                              return (
+                                <CheckRow
+                                  key={op}
+                                  checked={active}
+                                  onPress={() => toggleProcOp(p.id, op, p.operationType)}
+                                  testID={`proc-op-${p.id}-${op}`}
+                                  label={op}
+                                />
+                              );
+                            })}
+                          </View>
+                        </View>
+
+                        {/* Second deliberate step when flagged incomplete */}
+                        {p.mayBeIncomplete ? (
+                          <CheckRow
+                            checked={Boolean(decision?.incompleteChecked)}
+                            onPress={() =>
+                              updateProgress({
+                                confirmedProcedures: {
+                                  ...state.confirmedProcedures,
+                                  [p.id]: {
+                                    ...decision,
+                                    confirmed: decision?.incompleteChecked ? false : Boolean(decision?.confirmed),
+                                    incompleteChecked: !decision?.incompleteChecked,
+                                    operationType: selectedOps[0],
+                                    operationTypes: selectedOps,
+                                  },
+                                },
+                              })
+                            }
+                            testID={`proc-incomplete-ack-${p.id}`}
+                            label="I have checked the full wording against my manual"
+                          />
+                        ) : null}
+
+                        <CheckRow
+                          checked={confirmed}
+                          disabled={selectedOps.length === 0 || tooLong || (!confirmed && needsIncompleteAck)}
+                          onPress={() => {
+                            if (selectedOps.length === 0 || tooLong) return;
                             updateProgress({
                               confirmedProcedures: {
                                 ...state.confirmedProcedures,
                                 [p.id]: {
                                   ...decision,
-                                  confirmed: decision?.incompleteChecked ? false : Boolean(decision?.confirmed),
-                                  incompleteChecked: !decision?.incompleteChecked,
+                                  confirmed: !confirmed,
                                   operationType: selectedOps[0],
                                   operationTypes: selectedOps,
                                 },
                               },
-                            })
-                          }
-                          testID={`proc-incomplete-ack-${p.id}`}
-                          style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-                        >
-                          <Badge tone={decision?.incompleteChecked ? 'good' : 'warning'}>
-                            {decision?.incompleteChecked ? 'CHECKED' : 'REQUIRED'}
-                          </Badge>
-                          <Text style={{ color: c.foreground, fontSize: ui.fs(13), fontWeight: '700', flex: 1 }}>
-                            I have checked the full wording against my manual
-                          </Text>
-                        </Pressable>
-                      ) : null}
-
-                      <ActionButton
-                        secondary={confirmed}
-                        icon={confirmed ? 'check-circle' : 'check'}
-                        label={confirmed ? 'Confirmed (tap to undo)' : 'Confirm this procedure'}
-                        disabled={selectedOps.length === 0 || tooLong || (!confirmed && needsIncompleteAck)}
-                        onPress={() => {
-                          if (selectedOps.length === 0 || tooLong) return;
-                          updateProgress({
-                            confirmedProcedures: {
-                              ...state.confirmedProcedures,
-                              [p.id]: {
-                                ...decision,
-                                confirmed: !confirmed,
-                                operationType: selectedOps[0],
-                                operationTypes: selectedOps,
-                              },
-                            },
-                          });
-                        }}
-                        testID={`confirm-suggested-proc-${p.id}`}
-                      />
+                            });
+                          }}
+                          testID={`confirm-suggested-proc-${p.id}`}
+                          label="Confirm this procedure"
+                          detail="Matches my manual wording (does not imply regulatory approval)."
+                        />
+                      </View>
                     </View>
                   );
                 })
               )}
             </View>
           ) : null}
+
+          {/* A2: Pre-save summary of what is ticked in each group */}
+          <View
+            style={{ borderTopWidth: 2, borderTopColor: c.ink, paddingTop: 10, gap: 4 }}
+            testID="import-pre-save-summary"
+          >
+            <Text style={{ color: c.foreground, fontSize: ui.fs(15), fontWeight: '800' }}>
+              Ready to save
+            </Text>
+            <Text style={{ color: c.mutedForeground, fontSize: ui.fs(14), lineHeight: 20 }}>
+              {`People: ${keptPeopleCount} of ${totalPeopleCount} · Contacts: ${keptContactsCount} of ${totalContactsCount} · Frequencies: ${keptFreqCount} of ${totalFreqCount} · Approvals: ${keptApprovalsCount} of ${totalApprovalsCount} · Requirements: ${keptReqCount} of ${totalReqCount} · Procedures: ${confirmedProcCount} of ${totalProcCount} confirmed`}
+            </Text>
+          </View>
 
           {state.documentId ? (
             <ActionButton
@@ -1656,6 +1758,14 @@ export default function ImportManualScreen() {
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                 <View style={{ flex: 1 }}>
                   <ActionButton
+                    secondary
+                    label="Save anyway"
+                    onPress={() => void saveReviewedImport(true)}
+                    testID="import-blank-limits-anyway"
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ActionButton
                     label="Go back"
                     onPress={() => {
                       setBlankLimitsWarning(false);
@@ -1664,30 +1774,9 @@ export default function ImportManualScreen() {
                     testID="import-blank-limits-back"
                   />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <ActionButton
-                    secondary
-                    label="Save anyway"
-                    onPress={() => void saveReviewedImport(true)}
-                    testID="import-blank-limits-anyway"
-                  />
-                </View>
               </View>
             </Callout>
           ) : null}
-
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-            <View style={{ flex: 1 }}><ActionButton secondary label="Back" onPress={() => updateProgress({ step: 4 })} /></View>
-            <View style={{ flex: 1 }}>
-              <ActionButton
-                label={busy ? 'Saving…' : 'Save'}
-                icon="save"
-                disabled={busy}
-                onPress={() => void saveReviewedImport(false)}
-                testID="import-save"
-              />
-            </View>
-          </View>
         </Panel>
       ) : null}
 

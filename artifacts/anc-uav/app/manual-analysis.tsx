@@ -7,6 +7,7 @@ import {
   Badge,
   Body,
   Callout,
+  CheckRow,
   Panel,
   Screen,
   SectionHeading,
@@ -584,23 +585,14 @@ export default function ManualAnalysisScreen() {
           placeholder="Record the permission or licence basis"
           style={{ minHeight: 84, paddingTop: 10, textAlignVertical: 'top', fontSize: 16 }}
         />
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: metadata.rightsConfirmed }}
+        <CheckRow
+          checked={metadata.rightsConfirmed}
           disabled={processing}
           testID="manual-rights-confirmation"
           onPress={() => updateMetadata('rightsConfirmed', !metadata.rightsConfirmed)}
-          style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 }}
-        >
-          <Feather
-            name={metadata.rightsConfirmed ? 'check-square' : 'square'}
-            size={22}
-            color={colors.foreground}
-          />
-          <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, lineHeight: 20, fontWeight: '700' }}>
-            I am permitted to keep this copy and its extracted text on this device.
-          </Text>
-        </Pressable>
+          label="I am permitted to keep this copy on this device"
+          detail="This also permits keeping its extracted text on this device."
+        />
         {sourceSuggestions &&
         (sourceSuggestions.titles.length > 0 ||
           sourceSuggestions.versions.length > 0 ||
